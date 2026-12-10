@@ -40,6 +40,14 @@
 	dialog button { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
 	.hint { color: var(--muted); font-size: 12px; padding: 0 16px 12px; }
 	.hint code { background: var(--chip); padding: 1px 5px; border-radius: 4px; }
+	.acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 0 16px 12px; }
+	.acts button, .acts select { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+	.acts button.primary { border-color: var(--accent); color: var(--accent); }
+	.acts button:focus-visible, .acts select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.answer { display: none; padding: 0 16px 14px; } .answer.on { display: block; }
+	.answer textarea { width: 100%; min-height: 70px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; padding: 6px 8px; }
+	.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); border-radius: 8px; padding: 7px 14px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+	.toast.on { opacity: 1; }
 	footer { color: var(--muted); font-size: 12px; padding: 0 20px 20px; }
 </style>
 </head>
@@ -55,7 +63,19 @@
 	<header><b id="dlg-title"></b><button id="dlg-close" aria-label="Close">✕</button></header>
 	<pre id="dlg-body"></pre>
 	<div class="hint" id="dlg-hint"></div>
+	<div class="acts">
+		<button class="primary" data-act="copy">Copy continue command</button>
+		<label>Status <select id="dlg-status"><option>active</option><option>waiting</option><option>blocked</option><option>done</option></select></label>
+		<button data-act="status">Set</button>
+		<button data-act="answer-open">Answer the agent</button>
+	</div>
+	<div class="answer" id="dlg-answer">
+		<label for="dlg-answer-text" class="hint" style="padding:0">Your answer goes into the handoff's Next; the agent reads it on relay-continue.</label>
+		<textarea id="dlg-answer-text"></textarea>
+		<div class="acts" style="padding:8px 0 0"><button class="primary" data-act="answer">Save to handoff</button><button data-act="answer-close">Cancel</button></div>
+	</div>
 </dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 const COLS = [
 	['you', 'Needs you'], ['paused', 'Paused'], ['define', 'Define'], ['plan', 'Plan'],
@@ -79,6 +99,7 @@ function card(it) {
 	if (!['done', 'you', 'paused'].includes(it.col) || it.col === 'paused') chips.append(el('span', { className: 'chip', textContent: it.phase }));
 	if (it.lockAgent && !it.stale) chips.append(el('span', { className: 'chip ok', textContent: '● ' + it.lockAgent }));
 	if (it.gate) chips.append(el('span', { className: 'chip ' + (it.gate.pass ? 'ok' : 'bad'), textContent: 'gate ' + (it.gate.pass ? 'pass' : 'fail') }));
+	if (it.answered && it.status !== 'done') chips.append(el('span', { className: 'chip ok', textContent: 'answered — continue' }));
 	if (it.risky) chips.append(el('span', { className: 'chip warn', textContent: 'risky' }));
 	if (it.parent) chips.append(el('span', { className: 'chip', textContent: 'part of ' + it.parent }));
 	if (it.children.length) chips.append(el('span', { className: 'chip', textContent: it.children.length + ' stories' }));
@@ -91,7 +112,33 @@ function card(it) {
 	return c;
 }
 
+let current = null;
+function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600); }
+async function post(name, body) {
+	const r = await fetch('/api/action/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+	if (!r.ok) { toast('Error: ' + (await r.text())); return false; }
+	await tick();
+	return true;
+}
+document.querySelector('dialog').addEventListener('click', async (e) => {
+	const act = e.target.closest('[data-act]')?.dataset.act;
+	if (!act || !current) return;
+	const it = current, base = { root: it.root, id: it.id };
+	const $ = (id) => document.getElementById(id);
+	if (act === 'copy') { const c = 'relay-continue ' + it.id; try { await navigator.clipboard.writeText(c); toast('Copied: ' + c); } catch { toast(c); } }
+	if (act === 'status' && await post('status', { ...base, status: $('dlg-status').value })) toast(it.id + ': ' + $('dlg-status').value);
+	if (act === 'answer-open') { $('dlg-answer').classList.add('on'); $('dlg-answer-text').focus(); }
+	if (act === 'answer-close') $('dlg-answer').classList.remove('on');
+	if (act === 'answer') {
+		const text = $('dlg-answer-text').value.trim();
+		if (text && await post('answer', { ...base, text })) { $('dlg-answer-text').value = ''; $('dlg-answer').classList.remove('on'); toast('Saved. Continue with relay-continue ' + it.id); show(it); }
+	}
+});
+
 async function show(it) {
+	current = it;
+	document.getElementById('dlg-status').value = it.status;
+	document.getElementById('dlg-answer').classList.remove('on');
 	const dlg = document.getElementById('dlg');
 	document.getElementById('dlg-title').textContent = `${it.id} — ${it.title}`;
 	document.getElementById('dlg-body').textContent = 'Loading…';
@@ -99,7 +146,7 @@ async function show(it) {
 	hint.replaceChildren();
 	const cmd = it.col === 'done' ? null : it.status === 'waiting' ? 'answer the question in your agent, or ' : '';
 	if (cmd !== null) hint.append(cmd ? cmd : '', 'In any agent: ', el('code', { textContent: `relay-continue ${it.id}` }));
-	dlg.showModal();
+	if (!dlg.open) dlg.showModal();
 	const r = await fetch(`/api/handoff?root=${encodeURIComponent(it.root)}&id=${encodeURIComponent(it.id)}`);
 	document.getElementById('dlg-body').textContent = r.ok ? await r.text() : 'No handoff yet.';
 }
@@ -131,7 +178,7 @@ function render() {
 		board.append(col);
 	}
 	document.getElementById('foot').textContent = s.projects.length
-		? `Read-only. Done items stay ${s.doneDays} days; an item with no activity for ${s.staleMin} min is paused. Tokens: Claude Code only — other agents keep no readable log.`
+		? `Changes only through the buttons in an item (status via the CLI, answers into the handoff). Done items stay ${s.doneDays} days; an item with no activity for ${s.staleMin} min is paused. Tokens: Claude Code only — other agents keep no readable log.`
 		: 'No projects yet: run `relay init` (or `relay update`) in a project.';
 }
 

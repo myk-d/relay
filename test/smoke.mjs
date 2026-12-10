@@ -246,6 +246,7 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	const port = 47318;
 	const child = spawn('node', [bin, 'dashboard', '--port', String(port)], { cwd: repo, env, stdio: 'ignore' });
 	let st = null, forbidden = null, handoff = null;
+	const acts = {};
 	for (let i = 0; i < 40 && !st; i++) {
 		await new Promise((r) => setTimeout(r, 100));
 		try { st = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json(); } catch {}
@@ -254,7 +255,15 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		forbidden = await new Promise((resolve) => http.get({ host: '127.0.0.1', port, path: '/api/state', headers: { host: 'evil.example' } }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', () => resolve(0)));
 		const it = st?.items.find((x) => x.id === 'S-1');
 		handoff = it && (await fetch(`http://127.0.0.1:${port}/api/handoff?root=${encodeURIComponent(it.root)}&id=S-1`)).status;
+		const it1 = st?.items.find((x) => x.id === 'A-1');
+		const postA = (name, b, origin = `http://localhost:${port}`) => fetch(`http://127.0.0.1:${port}/api/action/${name}`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(b) });
+		acts.foreign = (await postA('status', { root: it1.root, id: 'A-1', status: 'done' }, 'http://evil.example')).status;
+		acts.answer = (await postA('answer', { root: it1.root, id: 'A-1', text: 'use plan B' })).status;
+		acts.status = (await postA('status', { root: it1.root, id: 'A-1', status: 'waiting', reason: 'x' })).status;
 	} finally { child.kill(); }
+	check('dashboard action from another origin refused', acts.foreign === 403, String(acts.foreign));
+	check('dashboard answer written to the handoff', acts.answer === 200 && /ANSWER \(.*\): use plan B/.test(fs.readFileSync(path.join(repo, '.relay/work/A-1/handoff.md'), 'utf8')), String(acts.answer));
+	check('dashboard status goes through the CLI', acts.status === 200 && /status waiting/.test(relay(['state', 'A-1', 'get']).out), String(acts.status));
 	check('dashboard lists the registered project', st?.projects.some((p) => p.name === 'app'), JSON.stringify(st?.projects));
 	check('dashboard shows items in columns', st?.items.some((x) => x.id === 'A-1') && st.items.find((x) => x.id === 'F-1')?.col === 'done', JSON.stringify(st?.items.map((x) => [x.id, x.col])));
 	check('dashboard counts item tokens', st?.items.find((x) => x.id === 'S-1')?.tokens === 1200, String(st?.items.find((x) => x.id === 'S-1')?.tokens));

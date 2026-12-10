@@ -41,7 +41,7 @@ In your agent:
 - **Autonomy.** `relay auto <id>` decides, not the agent: quick or standard track, numbered AC, a gate to run, no risky signals, ≤ 12 files. Never merge, push to base, deploy or open a PR on its own.
 - **Agents and trackers.** Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Copilot. Tasks in markdown, GitHub, GitLab, Jira, Linear or Azure Boards; code through GitHub, GitLab, Azure Repos or local commits.
 - **Your own integrations.** Private instructions in `~/.relay/integrations/`, enabled per project in an uncommitted file; skills only call `relay hooks <event>`, so nothing about them reaches the repo.
-- **Dashboard.** `relay dashboard --open` — a local, read-only board of every item in all your Relay projects: what needs you, what is paused and who can continue it, gate results, PRs, tokens per item.
+- **Dashboard.** `relay dashboard --open` — a local board of every item in all your Relay projects: what needs you, what is paused and who can continue it, gate results, PRs, tokens per item. From an item you can set its status or answer the agent's question; the answer goes into the handoff and `relay-continue` picks it up.
 - **Cost.** `relay cost <id>` sums Claude Code tokens for the item from local transcripts.
 - **State and handoff.** Each item has `.relay/work/<id>/state.json` (written only by the CLI) and `handoff.md` (written by agents: summary, plan, decisions, next). Both stay local.
 - **Gate.** `relay gate <id>` checks protected files and runs build, lint and test from the main checkout's config, so a branch can't change what it is judged by. Leaving `verify` needs a passing gate on the exact current code.

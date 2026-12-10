@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import * as usage from './usage.mjs';
 
 const STALE_MIN = 30;
@@ -65,11 +65,11 @@ export function buildState() {
 				project: proj.name, root, id: st.id, title: st.title, track: st.track, phase: st.phase, status: st.status,
 				col: column(st, stale), stale, lockAgent: st.lock?.agent ?? null, lockAge,
 				reason: st.waiting ?? null, lastEvent: last ? `${last.agent && last.agent !== 'cli' ? last.agent + ': ' : ''}${last.event}` : '',
-				summary: handoffLine(handoff, 'Summary'), next: handoffLine(handoff, 'Next'),
+				summary: handoffLine(handoff, 'Summary'), next: handoffLine(handoff, 'Next'), answered: /^ANSWER \(/m.test(handoff),
 				branch: st.branch, pr: st.pr ?? null, gate: st.gate ? { pass: st.gate.pass, summary: st.gate.summary } : null,
 				feature: st.feature, parent: st.parent, children: st.children ?? [],
 				risky: st.signals ? [...st.signals.riskyFiles, ...st.signals.riskyWords].length : 0,
-				updated, tokens: tok.input + tok.output, agents: [...new Set((st.history ?? []).map((h) => h.agent).filter((a) => a && a !== 'cli'))],
+				updated, tokens: tok.input + tok.output, agents: [...new Set((st.history ?? []).map((h) => h.agent).filter((a) => a && a !== 'cli' && a !== 'user'))],
 			});
 			proj.items++;
 		}
@@ -97,6 +97,42 @@ export function buildState() {
 
 const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(body); };
 
+// ---------- actions ----------
+// Same-origin only (Host above, Origin here, JSON body). State changes go through the CLI, which is the only writer of state.json.
+const BIN = path.join(path.dirname(new URL(import.meta.url).pathname), 'relay.mjs');
+const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+function body(req) {
+	return new Promise((resolve, reject) => {
+		let b = '';
+		req.on('data', (c) => { b += c; if (b.length > 20000) { reject(new Error('too large')); req.destroy(); } });
+		req.on('end', () => { try { resolve(JSON.parse(b || '{}')); } catch { reject(new Error('bad json')); } });
+	});
+}
+async function action(req, res, name, hosts) {
+	if (!hosts.has((req.headers.origin ?? '').replace(/^https?:\/\//, '')) || !/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 403, 'text/plain', 'forbidden');
+	let b;
+	try { b = await body(req); } catch (e) { return send(res, 400, 'text/plain', e.message); }
+	const root = b.root ?? '';
+	if (!registry()[root] || !ID.test(b.id ?? '')) return send(res, 400, 'text/plain', 'unknown item');
+	const cli = (...a) => spawnSync(process.execPath, [BIN, ...a], { cwd: root, encoding: 'utf8', timeout: 10000 });
+	let r;
+	if (name === 'status') {
+		if (!['active', 'waiting', 'blocked', 'done'].includes(b.status)) return send(res, 400, 'text/plain', 'bad status');
+		r = cli('state', b.id, 'status', b.status, '--reason', String(b.reason ?? 'set in the dashboard').slice(0, 200), '--agent', 'user');
+	} else if (name === 'answer') {
+		const text = String(b.text ?? '').replace(/\r/g, '').trim().slice(0, 2000);
+		if (!text) return send(res, 400, 'text/plain', 'empty answer');
+		const f = path.join(root, '.relay', 'work', b.id, 'handoff.md');
+		if (!fs.existsSync(f)) return send(res, 404, 'text/plain', 'no handoff');
+		const line = `ANSWER (${new Date().toISOString().slice(0, 16).replace('T', ' ')}, from the user): ${text.replace(/\n+/g, ' / ')}`;
+		const h = fs.readFileSync(f, 'utf8');
+		fs.writeFileSync(f, /^## Next[^\n]*\n/m.test(h) ? h.replace(/^(## Next[^\n]*\n)/m, `$1${line}\n`) : `${h.replace(/\n*$/, '\n')}\n## Next\n${line}\n`);
+		r = cli('state', b.id, 'log', 'user answered in the dashboard', '--agent', 'user');
+	} else return send(res, 404, 'text/plain', 'unknown action');
+	if (r.status !== 0) return send(res, 400, 'text/plain', (r.stderr || r.stdout).trim().slice(0, 300));
+	send(res, 200, 'application/json', JSON.stringify({ ok: true, out: r.stdout.trim() }));
+}
+
 export function startDashboard({ port = 4318, open = false }) {
 	const html = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'dashboard', 'index.html');
 	const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
@@ -107,6 +143,7 @@ export function startDashboard({ port = 4318, open = false }) {
 		try {
 			if (url.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', fs.readFileSync(html));
 			if (url.pathname === '/api/state') return send(res, 200, 'application/json', JSON.stringify(buildState()));
+			if (req.method === 'POST' && url.pathname.startsWith('/api/action/')) return action(req, res, url.pathname.slice(12), hosts);
 			if (url.pathname === '/api/handoff') {
 				const root = url.searchParams.get('root') ?? '';
 				const id = url.searchParams.get('id') ?? '';
