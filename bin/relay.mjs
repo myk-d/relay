@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import * as usage from './usage.mjs';
 
 const HOME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(HOME, 'bin', 'relay.mjs');
@@ -190,9 +191,23 @@ function plan(root) {
 	return { cfg, out };
 }
 
+// Projects that use Relay on this machine, for the dashboard: ~/.relay/projects.json (outside every repo).
+const relayDir = () => process.env.RELAY_DIR ?? path.join(os.homedir(), '.relay');
+function registerProject(root, cfg) {
+	const f = path.join(relayDir(), 'projects.json');
+	let reg = { projects: {} };
+	try { reg = readJson(f); } catch {}
+	const key = slash(root);
+	const entry = { name: cfg.repoName, worktrees: cfg.paths.worktreesAbs };
+	if (reg.projects[key]?.name === entry.name && reg.projects[key]?.worktrees === entry.worktrees) return;
+	reg.projects[key] = { ...entry, at: now() };
+	try { writeJson(f, reg); } catch {}
+}
+
 function cmdUpdate(args) {
 	const root = mainCheckout(args.project ?? process.cwd());
 	const { cfg, out } = plan(root);
+	registerProject(root, cfg);
 	const mf = path.join(root, '.relay', 'manifest.json');
 	const manifest = exists(mf) ? readJson(mf) : { files: {} };
 	const next = { relay: VERSION, generated: now(), files: {} };
@@ -588,77 +603,17 @@ function cmdMap(args) {
 }
 
 // ---------- cost ----------
-// Tokens per work item from Claude Code transcripts (~/.claude/projects/**/*.jsonl): assistant messages whose
-// working directory is the item's worktree, or whose branch is the item's branch, after the item started.
-// Other agents don't keep a readable usage log yet: their work shows only as activity in the state history.
-function claudeUsage(sinceMs, filter) {
-	const base = process.env.RELAY_CLAUDE_PROJECTS ?? path.join(os.homedir(), '.claude', 'projects');
-	const seen = new Set();
-	const total = { input: 0, output: 0, cacheRead: 0, byModel: {} };
-	const walk = (d) => {
-		let entries = [];
-		try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-		for (const e of entries) {
-			const p = path.join(d, e.name);
-			if (e.isDirectory()) walk(p);
-			else if (e.name.endsWith('.jsonl')) {
-				let st;
-				try { st = fs.statSync(p); } catch { continue; }
-				if (st.mtimeMs < sinceMs) continue;
-				for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
-					if (!line.includes('"usage"')) continue;
-					let d2;
-					try { d2 = JSON.parse(line); } catch { continue; }
-					const u = d2.message?.usage;
-					if (d2.type !== 'assistant' || !u || Date.parse(d2.timestamp) < sinceMs) continue;
-					const key = d2.message.id ?? `${p}:${d2.uuid}`;
-					if (seen.has(key) || !filter(d2)) continue;
-					seen.add(key);
-					const io = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-					total.input += io;
-					total.output += u.output_tokens ?? 0;
-					total.cacheRead += u.cache_read_input_tokens ?? 0;
-					const model = (d2.message.model ?? 'unknown').replace(/^claude-/, '').replace(/-\d{8}$/, '');
-					const bm = (total.byModel[model] ??= { input: 0, output: 0, cacheRead: 0 });
-					bm.input += io;
-					bm.output += u.output_tokens ?? 0;
-					bm.cacheRead += u.cache_read_input_tokens ?? 0;
-				}
-			}
-		}
-	};
-	walk(base);
-	return total;
-}
-const kfmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${n}`);
 function cmdCost(args) {
 	const root = mainCheckout(process.cwd());
 	const id = validId(args._[0]);
 	const st = loadState(root, id);
-	const norm = (p) => (p ? slash(path.resolve(p)).replace(/\/$/, '') : '');
-	const wt = st.worktree && norm(st.worktree) !== norm(root) ? norm(st.worktree) : '';
-	const ownBranch = st.branch && st.branch !== st.base.replace(/^[^/]+\//, '') ? st.branch : '';
-	// Work in the main checkout before the worktree exists counts while this item held a Claude lock.
-	const windows = [];
-	let open = null;
-	for (const h of st.history) {
-		const t = Date.parse(h.at);
-		if (h.agent === 'claude' && /^(init|lock|status active)/.test(h.event)) open ??= t;
-		else if (open && (/^(unlock|status (waiting|blocked|done)|phase done|lock taken over)/.test(h.event) || (h.agent !== 'claude' && /^lock/.test(h.event)))) { windows.push([open, t]); open = null; }
-	}
-	if (open) windows.push([open, Date.now()]);
-	const inWindow = (t) => windows.some(([a, b]) => t >= a && t <= b);
-	const total = claudeUsage(Date.parse(st.created), (d) => {
-		const c = norm(d.cwd);
-		if (wt && (c === wt || c.startsWith(wt + '/'))) return true;
-		if (ownBranch && d.gitBranch === ownBranch) return true;
-		return (c === norm(root) || c.startsWith(norm(root) + '/')) && inWindow(Date.parse(d.timestamp));
-	});
-	const models = Object.entries(total.byModel).map(([m, v]) => `${m} ${kfmt(v.input + v.output)}`).join(', ');
-	const agents = [...new Set(st.history.map((h) => h.agent).filter((a) => a && a !== 'cli'))];
-	const others = agents.filter((a) => a !== 'claude');
-	console.log(`${id}: Claude Code ${kfmt(total.input + total.output)} tokens (input ${kfmt(total.input)}, output ${kfmt(total.output)}, cache reads ${kfmt(total.cacheRead)})${models ? ` — ${models}` : ''}${others.length ? `; also worked on by ${others.join(', ')} (usage not readable)` : ''}`);
-	if (args.save) { st.cost = { ...total, at: now() }; saveState(root, st, `cost ${kfmt(total.input + total.output)}`, args.agent); }
+	const mine = usage.matcher(st, root);
+	const total = usage.readUsage(Date.parse(st.created) || 0).filter(mine).reduce(usage.add, usage.zero());
+	const k = usage.kfmt;
+	const models = Object.entries(total.byModel).map(([m, v]) => `${m} ${k(v.input + v.output)}`).join(', ');
+	const others = [...new Set(st.history.map((h) => h.agent).filter((a) => a && a !== 'cli' && a !== 'claude'))];
+	console.log(`${id}: Claude Code ${k(total.input + total.output)} tokens (input ${k(total.input)}, output ${k(total.output)}, cache reads ${k(total.cacheRead)})${models ? ` — ${models}` : ''}${others.length ? `; also worked on by ${others.join(', ')} (usage not readable)` : ''}`);
+	if (args.save) { st.cost = { input: total.input, output: total.output, cacheRead: total.cacheRead, at: now() }; saveState(root, st, `cost ${k(total.input + total.output)}`, args.agent); }
 }
 
 // ---------- autonomy ----------
@@ -766,7 +721,7 @@ function cmdDoctor(args) {
 }
 
 // ---------- main ----------
-const VALUE_FLAGS = ['site', 'team', 'org', 'tracker-project', 'vcs-project', 'file', 'events', 'phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug'];
+const VALUE_FLAGS = ['port', 'site', 'team', 'org', 'tracker-project', 'vcs-project', 'file', 'events', 'phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug'];
 function parseArgs(argv) {
 	const args = { _: [] };
 	for (let i = 0; i < argv.length; i++) {
@@ -798,8 +753,14 @@ const HELP = `relay ${VERSION}
   auto <id>                                        may this item run without stopping (autonomy rules)
   hooks <start|waiting|pr|done> [<id>]             your private integrations to follow at this event
   integration [list | add <name> [--file f.md] | remove <name>]   enable your own integrations here (never committed)
+  dashboard [--port 4318] [--open]                 local read-only board of all items in your Relay projects
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
-const COMMANDS = { auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+async function cmdDashboard(args) {
+	const { startDashboard } = await import('./dashboard.mjs');
+	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
+}
+
+const COMMANDS = { dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

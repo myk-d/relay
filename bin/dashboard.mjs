@@ -1,0 +1,130 @@
+// relay dashboard — a local, read-only board of Relay work items across projects, with Claude Code tokens.
+// No dependencies. Listens on 127.0.0.1 only and never writes to projects.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { execFile } from 'node:child_process';
+import * as usage from './usage.mjs';
+
+const STALE_MIN = 30;
+const DONE_DAYS = 14;
+const USAGE_DAYS = 7;
+const relayDir = () => process.env.RELAY_DIR ?? path.join(os.homedir(), '.relay');
+const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+
+function registry() {
+	try { return readJson(path.join(relayDir(), 'projects.json')).projects ?? {}; } catch { return {}; }
+}
+
+// First line of a handoff section, for the card.
+function handoffLine(text, name) {
+	const m = text.match(new RegExp(`^## ${name}[^\\n]*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm'));
+	return m ? (m[1].split('\n').map((l) => l.replace(/^[-*\d.)\s]+/, '').trim()).find((l) => l && !l.startsWith('<!--') && !/^\(.*\)$/.test(l)) ?? '') : '';
+}
+
+function column(st, stale) {
+	if (st.status === 'done') return 'done';
+	if (st.status === 'waiting' || st.status === 'blocked') return 'you';
+	if (stale) return 'paused';
+	if (['discover', 'design', 'spec'].includes(st.phase)) return 'define';
+	return st.phase; // plan, build, verify, ship
+}
+
+export function buildState() {
+	const now = Date.now();
+	const dayStart = new Date().setHours(0, 0, 0, 0);
+	const since = Math.min(dayStart, now - USAGE_DAYS * 864e5);
+	let events = [];
+	try { events = usage.readUsage(since); } catch {}
+	const projects = [];
+	const items = [];
+	const claimed = new Set();
+	for (const [root, p] of Object.entries(registry())) {
+		const work = path.join(root, '.relay', 'work');
+		if (!fs.existsSync(path.join(root, '.relay'))) continue;
+		const proj = { root, name: p.name ?? path.basename(root), today: usage.zero(), week: usage.zero(), items: 0 };
+		const r = usage.norm(root);
+		const wts = usage.norm(p.worktrees);
+		let ids = [];
+		try { ids = fs.readdirSync(work); } catch {}
+		for (const id of ids) {
+			let st;
+			try { st = readJson(path.join(work, id, 'state.json')); } catch { continue; }
+			const updated = Date.parse(st.updated ?? st.created) || 0;
+			if (st.status === 'done' && now - updated > DONE_DAYS * 864e5) continue;
+			let handoff = '';
+			try { handoff = fs.readFileSync(path.join(work, id, 'handoff.md'), 'utf8'); } catch {}
+			const lockAge = st.lock ? (now - Date.parse(st.lock.at)) / 6e4 : null;
+			const stale = st.status === 'active' && (lockAge === null ? (now - updated) / 6e4 > STALE_MIN : lockAge > STALE_MIN);
+			const mine = usage.matcher(st, root);
+			const tok = usage.zero();
+			for (const ev of events) if (mine(ev)) { usage.add(tok, ev); claimed.add(ev.id); }
+			const last = st.history?.at(-1);
+			items.push({
+				project: proj.name, root, id: st.id, title: st.title, track: st.track, phase: st.phase, status: st.status,
+				col: column(st, stale), stale, lockAgent: st.lock?.agent ?? null, lockAge,
+				reason: st.waiting ?? null, lastEvent: last ? `${last.agent && last.agent !== 'cli' ? last.agent + ': ' : ''}${last.event}` : '',
+				summary: handoffLine(handoff, 'Summary'), next: handoffLine(handoff, 'Next'),
+				branch: st.branch, pr: st.pr ?? null, gate: st.gate ? { pass: st.gate.pass, summary: st.gate.summary } : null,
+				feature: st.feature, parent: st.parent, children: st.children ?? [],
+				risky: st.signals ? [...st.signals.riskyFiles, ...st.signals.riskyWords].length : 0,
+				updated, tokens: tok.input + tok.output, agents: [...new Set((st.history ?? []).map((h) => h.agent).filter((a) => a && a !== 'cli'))],
+			});
+			proj.items++;
+		}
+		for (const ev of events) {
+			if (!(ev.cwd === r || ev.cwd.startsWith(r + '/') || (wts && (ev.cwd === wts || ev.cwd.startsWith(wts + '/'))))) continue;
+			if (ev.t >= dayStart) usage.add(proj.today, ev);
+			usage.add(proj.week, ev);
+		}
+		projects.push(proj);
+	}
+	const totals = { today: usage.zero(), week: usage.zero(), unattributed: usage.zero() };
+	for (const ev of events) {
+		if (ev.t >= dayStart) usage.add(totals.today, ev);
+		usage.add(totals.week, ev);
+		if (!claimed.has(ev.id)) usage.add(totals.unattributed, ev);
+	}
+	const sum = (u) => ({ io: u.input + u.output, cache: u.cacheRead, byModel: Object.fromEntries(Object.entries(u.byModel).map(([m, v]) => [m, v.input + v.output])) });
+	return {
+		now, staleMin: STALE_MIN, doneDays: DONE_DAYS,
+		projects: projects.map((p) => ({ ...p, today: sum(p.today), week: sum(p.week) })),
+		items,
+		totals: { today: sum(totals.today), week: sum(totals.week), unattributed: sum(totals.unattributed) },
+	};
+}
+
+const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(body); };
+
+export function startDashboard({ port = 4318, open = false }) {
+	const html = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'dashboard', 'index.html');
+	const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+	const server = http.createServer((req, res) => {
+		// Only pages from this host may read it (no DNS rebinding from other sites).
+		if (!hosts.has(req.headers.host ?? '')) return send(res, 403, 'text/plain', 'forbidden');
+		const url = new URL(req.url, `http://${req.headers.host}`);
+		try {
+			if (url.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', fs.readFileSync(html));
+			if (url.pathname === '/api/state') return send(res, 200, 'application/json', JSON.stringify(buildState()));
+			if (url.pathname === '/api/handoff') {
+				const root = url.searchParams.get('root') ?? '';
+				const id = url.searchParams.get('id') ?? '';
+				if (!registry()[root] || !/^[A-Za-z0-9][\w.-]*$/.test(id)) return send(res, 404, 'text/plain', 'not found');
+				const f = path.join(root, '.relay', 'work', id, 'handoff.md');
+				return fs.existsSync(f) ? send(res, 200, 'text/plain; charset=utf-8', fs.readFileSync(f)) : send(res, 404, 'text/plain', 'not found');
+			}
+			send(res, 404, 'text/plain', 'not found');
+		} catch (e) { send(res, 500, 'text/plain', e.message); }
+	});
+	server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `relay: port ${port} is busy — already running? (--port N)` : `relay: ${e.message}`); process.exit(1); });
+	server.listen(port, '127.0.0.1', () => {
+		const url = `http://localhost:${port}`;
+		console.log(`relay dashboard → ${url}  (${Object.keys(registry()).length} project(s); Ctrl+C to stop)`);
+		if (open) {
+			const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+			execFile(cmd, args, () => {});
+		}
+	});
+	return server;
+}

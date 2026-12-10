@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay</title>
+<style>
+	:root { --bg: #f6f6f3; --panel: #fff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e3dd; --accent: #2b59c3; --warn: #b4591a; --bad: #b3261e; --ok: #2e7d4f; --chip: #efeee8; }
+	@media (prefers-color-scheme: dark) { :root { --bg: #151514; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9a9993; --line: #33322f; --accent: #8fb0ff; --warn: #f0a06a; --bad: #ff8a80; --ok: #7fd1a0; --chip: #2a2a27; } }
+	* { box-sizing: border-box; }
+	body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+	header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: baseline; padding: 16px 20px 8px; }
+	h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
+	.stats { display: flex; gap: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+	.stats b { color: var(--ink); font-weight: 600; }
+	.filters { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 20px 10px; }
+	.filters button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 3px 11px; font: inherit; cursor: pointer; }
+	.filters button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+	.board { display: grid; grid-template-columns: repeat(8, minmax(210px, 1fr)); gap: 10px; padding: 0 20px 20px; overflow-x: auto; }
+	.col h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 6px 2px 8px; display: flex; justify-content: space-between; }
+	.col.you h2 { color: var(--warn); }
+	.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; cursor: pointer; }
+	.card:hover { border-color: var(--muted); }
+	.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.top { display: flex; gap: 6px; align-items: baseline; color: var(--muted); font-size: 12px; }
+	.top .id { color: var(--ink); font-weight: 600; }
+	.title { margin: 3px 0 4px; font-weight: 500; }
+	.line { color: var(--muted); font-size: 12.5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+	.reason { color: var(--warn); font-size: 12.5px; margin-top: 3px; }
+	.blocked .reason { color: var(--bad); }
+	.chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+	.chip { background: var(--chip); border-radius: 4px; padding: 0 6px; font-size: 11.5px; color: var(--muted); }
+	.chip.ok { color: var(--ok); } .chip.bad { color: var(--bad); } .chip.warn { color: var(--warn); }
+	a.chip { text-decoration: none; color: var(--accent); }
+	.empty { color: var(--muted); font-size: 12px; padding: 4px 2px; }
+	dialog { max-width: min(760px, 92vw); width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 0; }
+	dialog::backdrop { background: rgb(0 0 0 / .35); }
+	dialog header { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 12px 16px; }
+	dialog pre { margin: 0; padding: 14px 16px; white-space: pre-wrap; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 70vh; overflow: auto; }
+	dialog button { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+	.hint { color: var(--muted); font-size: 12px; padding: 0 16px 12px; }
+	.hint code { background: var(--chip); padding: 1px 5px; border-radius: 4px; }
+	footer { color: var(--muted); font-size: 12px; padding: 0 20px 20px; }
+</style>
+</head>
+<body>
+<header>
+	<h1>Relay</h1>
+	<div class="stats" id="stats"></div>
+</header>
+<div class="filters" id="filters" role="toolbar" aria-label="Projects"></div>
+<main class="board" id="board"></main>
+<footer id="foot"></footer>
+<dialog id="dlg" aria-labelledby="dlg-title">
+	<header><b id="dlg-title"></b><button id="dlg-close" aria-label="Close">✕</button></header>
+	<pre id="dlg-body"></pre>
+	<div class="hint" id="dlg-hint"></div>
+</dialog>
+<script>
+const COLS = [
+	['you', 'Needs you'], ['paused', 'Paused'], ['define', 'Define'], ['plan', 'Plan'],
+	['build', 'Build'], ['verify', 'Verify'], ['ship', 'Ship'], ['done', 'Done'],
+];
+const k = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n));
+const ago = (ms) => { const m = Math.round(ms / 6e4); return m < 60 ? m + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd'; };
+const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); for (const c of kids) if (c != null) e.append(c); return e; };
+let state = null;
+let filter = localStorage.getItem('relay.filter') || '';
+
+function card(it) {
+	const c = el('div', { className: 'card' + (it.status === 'blocked' ? ' blocked' : ''), tabIndex: 0 });
+	c.append(el('div', { className: 'top' }, el('span', { className: 'id', textContent: it.id }), el('span', { textContent: it.project }), el('span', { textContent: '· ' + it.track })));
+	c.append(el('div', { className: 'title', textContent: it.title || '(no title)' }));
+	if (it.reason) c.append(el('div', { className: 'reason', textContent: (it.status === 'blocked' ? 'Blocked: ' : '') + it.reason }));
+	else if (it.stale) c.append(el('div', { className: 'reason', textContent: it.lockAgent ? `${it.lockAgent} stopped ${ago(it.lockAge * 6e4)} ago — continue with relay-continue ${it.id}` : `no activity for ${ago(state.now - it.updated)} — relay-continue ${it.id}` }));
+	const line = it.summary || it.next || (it.reason || it.stale ? '' : it.lastEvent);
+	if (line) c.append(el('div', { className: 'line', textContent: line }));
+	const chips = el('div', { className: 'chips' });
+	if (!['done', 'you', 'paused'].includes(it.col) || it.col === 'paused') chips.append(el('span', { className: 'chip', textContent: it.phase }));
+	if (it.lockAgent && !it.stale) chips.append(el('span', { className: 'chip ok', textContent: '● ' + it.lockAgent }));
+	if (it.gate) chips.append(el('span', { className: 'chip ' + (it.gate.pass ? 'ok' : 'bad'), textContent: 'gate ' + (it.gate.pass ? 'pass' : 'fail') }));
+	if (it.risky) chips.append(el('span', { className: 'chip warn', textContent: 'risky' }));
+	if (it.parent) chips.append(el('span', { className: 'chip', textContent: 'part of ' + it.parent }));
+	if (it.children.length) chips.append(el('span', { className: 'chip', textContent: it.children.length + ' stories' }));
+	if (it.tokens) chips.append(el('span', { className: 'chip', textContent: k(it.tokens) + ' tok' }));
+	if (it.pr && /^https:\/\//.test(it.pr)) { const a = el('a', { className: 'chip', href: it.pr, target: '_blank', rel: 'noopener', textContent: 'PR' }); a.onclick = (e) => e.stopPropagation(); chips.append(a); }
+	c.append(chips);
+	const openIt = () => show(it);
+	c.onclick = openIt;
+	c.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openIt(); } };
+	return c;
+}
+
+async function show(it) {
+	const dlg = document.getElementById('dlg');
+	document.getElementById('dlg-title').textContent = `${it.id} — ${it.title}`;
+	document.getElementById('dlg-body').textContent = 'Loading…';
+	const hint = document.getElementById('dlg-hint');
+	hint.replaceChildren();
+	const cmd = it.col === 'done' ? null : it.status === 'waiting' ? 'answer the question in your agent, or ' : '';
+	if (cmd !== null) hint.append(cmd ? cmd : '', 'In any agent: ', el('code', { textContent: `relay-continue ${it.id}` }));
+	dlg.showModal();
+	const r = await fetch(`/api/handoff?root=${encodeURIComponent(it.root)}&id=${encodeURIComponent(it.id)}`);
+	document.getElementById('dlg-body').textContent = r.ok ? await r.text() : 'No handoff yet.';
+}
+document.getElementById('dlg-close').onclick = () => document.getElementById('dlg').close();
+
+function render() {
+	const s = state;
+	const t = s.totals;
+	const share = t.week.io ? Math.round((t.unattributed.io / t.week.io) * 100) : 0;
+	document.getElementById('stats').replaceChildren(
+		el('span', {}, 'Claude Code today ', el('b', { textContent: k(t.today.io) })),
+		el('span', {}, 'last 7 days ', el('b', { textContent: k(t.week.io) })),
+		el('span', { title: 'Tokens not linked to any Relay item: other projects or work outside items' }, 'outside items ', el('b', { textContent: share + '%' })),
+	);
+	const f = document.getElementById('filters');
+	f.replaceChildren();
+	const btn = (key, label) => { const b = el('button', { textContent: label }); b.setAttribute('aria-pressed', String(filter === key)); b.onclick = () => { filter = key; localStorage.setItem('relay.filter', key); render(); }; f.append(b); };
+	btn('', 'All projects');
+	for (const p of s.projects) btn(p.root, `${p.name} · ${k(p.week.io)}`);
+	const items = s.items.filter((i) => !filter || i.root === filter);
+	const board = document.getElementById('board');
+	board.replaceChildren();
+	for (const [key, label] of COLS) {
+		const list = items.filter((i) => i.col === key).sort((a, b) => b.updated - a.updated);
+		if (!list.length && (key === 'paused' || key === 'define')) continue;
+		const col = el('section', { className: 'col ' + key }, el('h2', {}, el('span', { textContent: label }), el('span', { textContent: list.length || '' })));
+		if (!list.length) col.append(el('div', { className: 'empty', textContent: '—' }));
+		for (const it of list) col.append(card(it));
+		board.append(col);
+	}
+	document.getElementById('foot').textContent = s.projects.length
+		? `Read-only. Done items stay ${s.doneDays} days; an item with no activity for ${s.staleMin} min is paused. Tokens: Claude Code only — other agents keep no readable log.`
+		: 'No projects yet: run `relay init` (or `relay update`) in a project.';
+}
+
+async function tick() {
+	try { const r = await fetch('/api/state'); if (r.ok) { state = await r.json(); render(); } } catch {}
+}
+tick();
+setInterval(() => { if (!document.hidden && !document.getElementById('dlg').open) tick(); }, 5000);
+</script>
+</body>
+</html>

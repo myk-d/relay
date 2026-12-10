@@ -1,6 +1,7 @@
 // Smoke test: a temp git repo goes through init, update, state, track, worktree and gate.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +11,7 @@ const bin = path.join(home, 'bin', 'relay.mjs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-smoke-'));
 const repo = path.join(tmp, 'app');
 fs.mkdirSync(repo);
-const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' };
+const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', RELAY_DIR: path.join(tmp, 'relay-home'), RELAY_INTEGRATIONS: path.join(tmp, 'integrations'), RELAY_CLAUDE_PROJECTS: path.join(tmp, 'claude-projects') };
 const sh = (cmd, args, cwd = repo) => execFileSync(cmd, args, { cwd, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
 const relay = (args, cwd = repo) => {
 	const r = spawnSync('node', [bin, ...args], { cwd, encoding: 'utf8', env });
@@ -238,6 +239,27 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	const j = spawnSync('node', [bin, 'init', '--force', '--tracker', 'jira', '--site', 'acme.atlassian.net', '--tracker-project', 'SHOP'], { cwd: d, encoding: 'utf8', env });
 	check('jira tracker', j.status === 0 && /jira issue view <key>/.test(fs.readFileSync(path.join(d, '.claude/skills/relay-task/tracker.md'), 'utf8')), j.stderr);
 	check('jira without a site refused', spawnSync('node', [bin, 'init', '--force', '--tracker', 'jira'], { cwd: d, encoding: 'utf8', env }).status !== 0);
+}
+
+// dashboard (read-only, local)
+{
+	const port = 47318;
+	const child = spawn('node', [bin, 'dashboard', '--port', String(port)], { cwd: repo, env, stdio: 'ignore' });
+	let st = null, forbidden = null, handoff = null;
+	for (let i = 0; i < 40 && !st; i++) {
+		await new Promise((r) => setTimeout(r, 100));
+		try { st = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json(); } catch {}
+	}
+	try {
+		forbidden = await new Promise((resolve) => http.get({ host: '127.0.0.1', port, path: '/api/state', headers: { host: 'evil.example' } }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', () => resolve(0)));
+		const it = st?.items.find((x) => x.id === 'S-1');
+		handoff = it && (await fetch(`http://127.0.0.1:${port}/api/handoff?root=${encodeURIComponent(it.root)}&id=S-1`)).status;
+	} finally { child.kill(); }
+	check('dashboard lists the registered project', st?.projects.some((p) => p.name === 'app'), JSON.stringify(st?.projects));
+	check('dashboard shows items in columns', st?.items.some((x) => x.id === 'A-1') && st.items.find((x) => x.id === 'F-1')?.col === 'done', JSON.stringify(st?.items.map((x) => [x.id, x.col])));
+	check('dashboard counts item tokens', st?.items.find((x) => x.id === 'S-1')?.tokens === 1200, String(st?.items.find((x) => x.id === 'S-1')?.tokens));
+	check('dashboard refuses other hosts', forbidden === 403, String(forbidden));
+	check('dashboard serves a handoff', handoff === 200, String(handoff));
 }
 
 // local vcs: no worktrees, works on the main checkout

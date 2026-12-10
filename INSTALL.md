@@ -95,7 +95,7 @@ Relay keeps its files out of git through `.git/info/exclude` (unless `git.commit
 
 ## 7. Report
 
-A short checklist in the user's language: Relay version and test result; agents and where their files are; tracker, code flow, base branch; checks (build, lint, test); missing tools with install commands; how to start: `relay-task <id or description>` in the agent; `relay-run <ids>` for small items on their own; `relay-map` once to map the project; when a limit runs out, `relay-continue <id>` in another agent.
+A short checklist in the user's language: Relay version and test result; agents and where their files are; tracker, code flow, base branch; checks (build, lint, test); missing tools with install commands; how to start: `relay-task <id or description>` in the agent; `relay-run <ids>` for small items on their own; `relay-map` once to map the project; `relay dashboard --open` for a board of all items; when a limit runs out, `relay-continue <id>` in another agent.
 
 ## Updating later
 
