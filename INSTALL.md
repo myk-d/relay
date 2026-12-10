@@ -25,6 +25,10 @@ git clone https://github.com/myk-d/relay ~/.relay/relay
 
 Then check it: `node <relay>/bin/relay.mjs version` and `npm --prefix <relay> test` (must end with `all checks passed`; it writes only to temp folders). Needs git and Node ≥ 18.
 
+## 1a. Moving from factory
+
+The project has `.factory/config.json` → don't run `init`. Run `node <relay>/bin/relay.mjs migrate --dry-run`, show the user the result, and after their yes `migrate --notes`: it writes `.relay/config.json`, turns a tracker Relay has no adapter for into a private integration, carries project rules and extra checks into `relay-task`, and moves open task notes into `.relay/work/`. Then go on with step 3's questions about checks and step 5. Tell the user the old factory skills stay until their open factory work is finished.
+
 ## 2. Questions — ask only what you can't detect
 
 Detect first, then ask the rest in one short message:

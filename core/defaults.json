@@ -30,6 +30,7 @@
 	},
 	"checkpoints": { "discover": "ask", "design": "ask", "spec": "ask", "plan": "ask", "commit": "ask" },
 	"fixAttempts": 2,
+	"rules": [],
 	"autonomy": { "enabled": true, "tracks": ["quick", "standard"], "maxFiles": 12, "maxItems": 3 },
 	"review": { "code": "risky" },
 	"models": {

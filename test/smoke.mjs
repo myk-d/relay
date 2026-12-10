@@ -262,6 +262,35 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('dashboard serves a handoff', handoff === 200, String(handoff));
 }
 
+// migrate from factory
+{
+	const d = path.join(tmp, 'old');
+	const g = (a) => spawnSync('git', a, { cwd: d, encoding: 'utf8', env });
+	fs.mkdirSync(path.join(d, '.factory'), { recursive: true });
+	g(['init', '-q', '-b', 'main']);
+	g(['commit', '-q', '--allow-empty', '-m', 'i']);
+	g(['branch', 'zz/KEY-1-old']);
+	fs.writeFileSync(path.join(d, '.factory/config.json'), JSON.stringify({ profile: 'gh', targets: ['claude', 'antigravity'], language: { replies: 'Ukrainian', content: 'English' }, tracker: { type: 'mytrack', project: 'KEY' }, vcs: { type: 'github', repo: 'me/old' }, git: { base: 'main', branch: '{initials}/{id}-{short-kebab-description}' }, paths: { notes: '.factory/notes' }, checks: { build: 'node -e 0', test: '', extra: ['run the e2e once'] }, scope: { rules: ['Never deploy.'] }, copyIgnored: ['.env'], review: { default: ['code'] } }));
+	fs.mkdirSync(path.join(d, '.claude/skills/task'), { recursive: true });
+	fs.writeFileSync(path.join(d, '.claude/skills/task/tracker.md'), '# Tracker: mytrack\ncall https://tracker.example/api\n');
+	fs.mkdirSync(path.join(d, '.factory/notes'));
+	fs.writeFileSync(path.join(d, '.factory/notes/KEY-7.md'), '# KEY-7 — Fix sorting\nRun: task   Status: waiting\nStep: 4 — build   Updated: 2026-11-28 16:59   Agent: claude\nBranch: zz/KEY-7-sorting   Worktree: -   Base: origin/main\nLock: free\n\n## Context\n1. Sorted by date.\n## Next\nWAITING: which date field?\n');
+	fs.writeFileSync(path.join(d, '.factory/notes/KEY-6.md'), '# KEY-6 — Old\nRun: task   Status: done\nStep: 8 — done\n');
+	const x = spawnSync('node', [bin, 'migrate', '--notes'], { cwd: d, encoding: 'utf8', env });
+	check('migrate runs', x.status === 0, x.stdout + x.stderr);
+	const c = JSON.parse(fs.readFileSync(path.join(d, '.relay/config.json'), 'utf8'));
+	check('migrate maps config', c.tracker.type === 'private' && c.vcs.repo === 'me/old' && c.git.branch === 'zz/{id}-{slug}' && c.review.code === 'always' && c.copyLocal[0] === '.env' && c.agents.join() === 'claude,antigravity', JSON.stringify(c));
+	check('migrate carries rules into relay-task', /- Never deploy\./.test(fs.readFileSync(path.join(d, '.claude/skills/relay-task/SKILL.md'), 'utf8')) && /Before calling it done: run the e2e once/.test(fs.readFileSync(path.join(d, '.agents/skills/relay-task/SKILL.md'), 'utf8')));
+	const hk = spawnSync('node', [bin, 'hooks', 'tracker'], { cwd: d, encoding: 'utf8', env }).stdout;
+	check('private tracker becomes an integration', /mytrack-key\.md/.test(hk) && fs.readFileSync(path.join(tmp, 'integrations', 'mytrack-key.md'), 'utf8').includes('tracker.example'), hk);
+	const gen = fs.readFileSync(path.join(d, '.claude/skills/relay-task/tracker.md'), 'utf8') + fs.readFileSync(path.join(d, '.relay/config.json'), 'utf8');
+	check('private tracker name and URL stay out of generated files', !/mytrack|tracker\.example/.test(gen));
+	const st = JSON.parse(spawnSync('node', [bin, 'state', 'KEY-7', 'get', '--json'], { cwd: d, encoding: 'utf8', env }).stdout);
+	check('open note → item in build, waiting', st.phase === 'build' && st.status === 'waiting' && st.waiting === 'which date field?' && st.branch === 'zz/KEY-7-sorting', JSON.stringify(st));
+	check('done note not migrated', !fs.existsSync(path.join(d, '.relay/work/KEY-6')));
+	check('handoff keeps the note', /1\. Sorted by date\./.test(fs.readFileSync(path.join(d, '.relay/work/KEY-7/handoff.md'), 'utf8')));
+}
+
 // local vcs: no worktrees, works on the main checkout
 const local = path.join(tmp, 'fw');
 fs.mkdirSync(local);

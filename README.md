@@ -4,7 +4,7 @@
 
 Relay gives your coding agents — Claude Code, Codex, Antigravity — one shared way of working on a task: plan, build, verify, ship. The deterministic parts (state, phase transitions, the check gate, worktrees) are a small CLI, so agents spend tokens only where judgement is needed. When one agent hits its usage limit, open another in the same folder and say `relay-continue <id>`.
 
-> Status: early (0.3). Quick, standard and full tracks with nine roles, a project map, per-item cost, autonomous runs, six agents, six trackers. A dashboard and migration from older setups are next.
+> Status: early (0.4). Quick, standard and full tracks with nine roles, a project map, per-item cost, autonomous runs, six agents, six trackers plus private ones, a local dashboard.
 
 ## Install
 
@@ -60,6 +60,7 @@ relay gate <id>
 relay map [status|stamp]
 relay cost <id>
 relay dashboard [--open]
+relay migrate [--dry-run] [--notes]
 relay auto <id>
 relay hooks <event> [<id>]
 relay integration [list|add|remove]

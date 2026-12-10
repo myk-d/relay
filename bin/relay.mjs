@@ -23,7 +23,7 @@ const TARGETS = {
 };
 // Codex, Antigravity, Gemini CLI, Cursor and Copilot all read project skills from .agents/skills (the open SKILL.md standard).
 const AGENT_TARGET = { claude: 'claude', codex: 'agents', antigravity: 'agents', gemini: 'agents', cursor: 'agents', copilot: 'agents' };
-const TRACKERS = ['none', 'github', 'gitlab', 'jira', 'linear', 'azure'];
+const TRACKERS = ['none', 'github', 'gitlab', 'jira', 'linear', 'azure', 'private'];
 const VCSES = ['github', 'gitlab', 'azure', 'local'];
 
 const TRACKS = {
@@ -304,6 +304,7 @@ function cmdInit(args) {
 		gitlab: () => ({ type: 'gitlab', label: 'GitLab Issues', repo: args.repo ?? repo }),
 		jira: () => ({ type: 'jira', label: 'Jira', site: args.site ?? die('tracker jira needs --site your.atlassian.net'), project: tproject ?? die('tracker jira needs --tracker-project KEY'), states: states('In Progress', 'In Review') }),
 		linear: () => ({ type: 'linear', label: 'Linear', team: args.team ?? die('tracker linear needs --team KEY'), states: states('In Progress', 'In Review') }),
+		private: () => ({ type: 'private', label: 'your tracker' }),
 		azure: () => ({ type: 'azure', label: 'Azure Boards', org: org ?? die('tracker azure needs --org https://dev.azure.com/<org>'), project: tproject ?? die('tracker azure needs --tracker-project <project>'), states: states('Active', 'Resolved') }),
 	};
 	const vcses = {
@@ -645,7 +646,7 @@ function cmdAuto(args) {
 // Private, per-machine instructions (your own tracker, a time log…) kept outside the repo in ~/.relay/integrations/<name>.md
 // and enabled per project in .relay/local.json. Skills only call `relay hooks <event>`; names never reach generated files.
 const integrationsDir = () => process.env.RELAY_INTEGRATIONS ?? path.join(os.homedir(), '.relay', 'integrations');
-const HOOK_EVENTS = ['start', 'waiting', 'pr', 'done'];
+const HOOK_EVENTS = ['tracker', 'start', 'waiting', 'pr', 'done'];
 function readIntegration(name) {
 	const f = path.join(integrationsDir(), `${name}.md`);
 	if (!exists(f)) return null;
@@ -694,6 +695,107 @@ function cmdHooks(args) {
 	for (const x of hits) console.log(`follow ${x.file} — section "${event}"${args._[1] ? ` for item ${args._[1]}` : ''}`);
 }
 
+// ---------- migrate from factory ----------
+// Reads .factory/config.json of a project set up with the older "factory" and writes the Relay equivalent.
+// A tracker Relay has no adapter for becomes a private integration in ~/.relay/integrations (never in the repo).
+function cmdMigrate(args) {
+	const root = mainCheckout(args.project ?? process.cwd());
+	const ff = path.join(root, '.factory', 'config.json');
+	if (!exists(ff)) die('no .factory/config.json here: nothing to migrate (use `relay init`)');
+	if (exists(configFile(root)) && !args.force) die('.relay/config.json already exists (--force to overwrite)');
+	const fc = readJson(ff);
+	const notes = [];
+	const remote = detectRemote(root);
+	const userName = tryGit(root, ['config', 'user.name']) ?? '';
+	// {initials}: the prefix the user's own branches already carry (md/ALM-22-…), else from git user.name.
+	const prefixes = (tryGit(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']) ?? '').split('\n').map((b) => b.replace(/^[^/]+\/(?=[a-z]{1,4}\/)/, '').match(/^([a-z]{1,4})\/[A-Za-z]+-\d+/)?.[1]).filter(Boolean);
+	const common = Object.entries(prefixes.reduce((a, p) => ((a[p] = (a[p] ?? 0) + 1), a), {})).sort((a, b) => b[1] - a[1])[0]?.[0];
+	const initials = args.initials ?? common ?? ((/^[A-Za-z]{2,4}$/.test(userName) ? userName : userName.split(/[\s_.-]+/).filter(Boolean).map((w) => w[0]).join('')).toLowerCase() || 'me');
+	const agents = [...new Set((fc.targets ?? ['claude']).map((t) => ({ claude: 'claude', antigravity: 'antigravity', codex: 'codex', agents: 'codex' })[t] ?? t))].filter((a) => AGENT_TARGET[a]);
+	const fg = fc.git ?? {};
+	const base = fg.base ?? 'main';
+	const vt = fc.vcs?.type ?? 'local';
+	const vcs = vt === 'github' ? { type: 'github', repo: fc.vcs.repo ?? remote.repo, draft: true }
+		: vt === 'ado' ? { type: 'azure', org: fc.vcs.org ?? remote.org, project: fc.vcs.project ?? remote.project, repo: fc.vcs.repo ?? remote.repo, draft: true }
+		: { type: 'local' };
+	const ownBranches = fg.branch && fg.branch !== base;
+	const branch = ownBranches ? fg.branch.replaceAll('{initials}', initials).replace(/\{short-kebab-description\}|\{description\}|\{slug\}/g, '{slug}') : 'feature/{id}-{slug}';
+	const tt = fc.tracker?.type ?? 'local';
+	let tracker = { type: 'none', label: 'stories', dir: 'docs/stories' };
+	let integration = null;
+	if (tt === 'github') tracker = { type: 'github', label: 'GitHub Issues', repo: fc.tracker.repo ?? vcs.repo };
+	else if (tt === 'ado') tracker = { type: 'azure', label: 'Azure Boards', org: fc.tracker.org ?? vcs.org, project: fc.tracker.project ?? vcs.project, states: { active: 'Active', review: 'Resolved' } };
+	else if (tt !== 'local' && tt !== 'none' && tt !== 'markdown') {
+		tracker = { type: 'private', label: 'your tracker' };
+		const src = ['.claude', '.agents', '.agent'].map((d) => path.join(root, d, 'skills', 'task', 'tracker.md')).find(exists);
+		integration = `${tt}-${String(fc.tracker.project ?? path.basename(root)).toLowerCase()}`.replace(/[^a-z0-9-]/g, '-');
+		if (src) {
+			const body = fs.readFileSync(src, 'utf8').replace(/^<!--.*-->\n/m, '');
+			const text = `---\nevents: tracker\n---\n<!-- moved from factory by relay migrate. Relay names: /task → relay-task, /task-continue → relay-continue, task notes → .relay/work/<id>/handoff.md -->\n\n${body}`;
+			if (!args['dry-run']) { fs.mkdirSync(integrationsDir(), { recursive: true }); fs.writeFileSync(path.join(integrationsDir(), `${integration}.md`), text); }
+		} else notes.push(`no generated tracker.md found for "${tt}": write ${slash(integrationsDir())}/${integration}.md yourself (events: tracker)`);
+	}
+	const fchk = fc.checks ?? {};
+	const rules = [...(fc.scope?.rules ?? []), ...(fchk.extra ?? []).map((x) => `Before calling it done: ${x}`), ...(fc.skills?.notes ?? [])];
+	const cfg = {
+		agents: agents.length ? agents : ['claude'],
+		language: { replies: fc.language?.replies ?? 'English', content: fc.language?.content ?? 'English' },
+		tracker,
+		vcs,
+		git: { remote: fg.remote ?? 'origin', base, branch, worktrees: !!ownBranches && vcs.type !== 'local', ...(fg.commit ? { commit: fg.commit } : {}) },
+		...(fc.paths?.worktrees ? { paths: { worktrees: fc.paths.worktrees } } : {}),
+		checks: { build: fchk.build ?? '', lint: fchk.lint ?? '', test: fchk.test ?? '' },
+		copyLocal: fc.copyIgnored ?? [],
+		worktreeSetup: fc.worktreeSetup ?? [],
+		rules,
+		review: { code: (fc.review?.default ?? []).includes('code') ? 'always' : 'risky' },
+	};
+	const show = (k, v) => console.log(`  ${k.padEnd(10)} ${v}`);
+	console.log(`${args['dry-run'] ? 'would write' : 'writing'} .relay/config.json from .factory/config.json (factory profile ${fc.profile ?? '—'})`);
+	show('agents', cfg.agents.join(', '));
+	show('tracker', integration ? `private — instructions in ${slash(integrationsDir())}/${integration}.md (not in the repo)` : tracker.type);
+	show('code', `${vcs.type}${vcs.repo ? ` ${vcs.repo}` : ''} · base ${base} · branch ${cfg.git.branch}${cfg.git.worktrees ? ' · worktrees' : ''}`);
+	show('checks', `build ${cfg.checks.build || '—'} · test ${cfg.checks.test || '—'}`);
+	show('rules', `${rules.length} project rule(s) carried over into relay-task`);
+	if (args['dry-run']) return notes.forEach((n) => console.log(`  ! ${n}`));
+	writeJson(configFile(root), cfg);
+	if (integration) {
+		const lf = path.join(root, '.relay', 'local.json');
+		const local = exists(lf) ? readJson(lf) : {};
+		local.integrations = [...new Set([...(local.integrations ?? []), integration])];
+		writeJson(lf, local);
+	}
+	cmdUpdate({ project: root });
+	// Open factory task notes → Relay items (state + handoff), so work in progress can continue with relay-continue.
+	if (args.notes) {
+		const dir = fc.paths?.notes ? path.resolve(root, expand(fc.paths.notes)) : path.join(root, '.factory', 'notes');
+		let moved = 0;
+		for (const f of exists(dir) ? fs.readdirSync(dir) : []) {
+			if (!/^[A-Za-z0-9][\w.-]*\.md$/.test(f) || /\.(brief|review-[\w-]+)\.md$/.test(f) || f === 'plan.md') continue;
+			const text = fs.readFileSync(path.join(dir, f), 'utf8');
+			const head = text.split('\n').slice(0, 8).join('\n');
+			const get = (k) => head.match(new RegExp(`(?:^|\\s)${k}:\\s*(.+?)(?=\\s{2,}\\w[\\w ]*:|$)`, 'm'))?.[1]?.trim();
+			const status = (get('Status') ?? 'in-progress').toLowerCase();
+			if (status === 'done') continue;
+			const id = f.slice(0, -3);
+			if (exists(stateFile(root, id))) continue;
+			const step = Number(get('Step')?.match(/^\d+/)?.[0] ?? 0);
+			const phase = step <= 2 ? 'plan' : step <= 4 ? 'build' : step <= 6 ? 'verify' : 'ship';
+			const title = text.match(/^#\s+\S+\s+[—–-]+\s+(.*)$/m)?.[1] ?? id;
+			const wt = get('Worktree');
+			const st = { id, title, track: 'quick', phase, status: status === 'waiting' || status === 'blocked' ? status : 'active', base: get('Base') ?? `${cfg.git.remote}/${base}`, branch: get('Branch') ?? null, worktree: wt && !/^(-|none|—)$/.test(wt) ? wt : null, feature: null, parent: null, children: [], lock: null, gate: null, signals: null, created: now(), updated: null, history: [], waiting: status === 'waiting' || status === 'blocked' ? (text.match(/WAITING:\s*(.+)/)?.[1] ?? '') : null };
+			fs.mkdirSync(workDir(root, id), { recursive: true });
+			saveState(root, st, `migrated from factory (step ${step})`, 'cli');
+			write(path.join(workDir(root, id), 'handoff.md'), `# ${id} — ${title}\n\n<!-- Migrated from a factory task note: its sections follow. Relay phase: ${phase}. Re-run the gate before shipping. -->\n\n${text.split('\n').slice(1).join('\n')}`);
+			moved++;
+		}
+		console.log(`${moved} open factory note(s) → .relay/work (continue each with relay-continue <id>)`);
+	}
+	const old = ['.claude/skills', '.agents/skills', '.agent/skills'].flatMap((d) => (exists(path.join(root, d)) ? fs.readdirSync(path.join(root, d)).filter((n) => !n.startsWith('relay-')).map((n) => `${d}/${n}`) : []));
+	if (old.length) console.log(`factory skills still here (${old.length}): keep them until you finish open factory work, then remove them and .factory/`);
+	notes.forEach((n) => console.log(`  ! ${n}`));
+}
+
 // ---------- list / doctor ----------
 function cmdList() {
 	const root = mainCheckout(process.cwd());
@@ -721,7 +823,7 @@ function cmdDoctor(args) {
 }
 
 // ---------- main ----------
-const VALUE_FLAGS = ['port', 'site', 'team', 'org', 'tracker-project', 'vcs-project', 'file', 'events', 'phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug'];
+const VALUE_FLAGS = ['initials', 'port', 'site', 'team', 'org', 'tracker-project', 'vcs-project', 'file', 'events', 'phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug'];
 function parseArgs(argv) {
 	const args = { _: [] };
 	for (let i = 0; i < argv.length; i++) {
@@ -751,8 +853,9 @@ const HELP = `relay ${VERSION}
   state <id> split S-2,S-3                         close a feature item in its plan phase, recording its stories
   map [status|stamp]                               is the project map fresh; record its commit after relay-map wrote it
   auto <id>                                        may this item run without stopping (autonomy rules)
-  hooks <start|waiting|pr|done> [<id>]             your private integrations to follow at this event
+  hooks <tracker|start|waiting|pr|done> [<id>]            your private integrations to follow at this event
   integration [list | add <name> [--file f.md] | remove <name>]   enable your own integrations here (never committed)
+  migrate [--dry-run] [--notes] [--initials md]     move a project set up with factory to Relay
   dashboard [--port 4318] [--open]                 local read-only board of all items in your Relay projects
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
 async function cmdDashboard(args) {
@@ -760,7 +863,7 @@ async function cmdDashboard(args) {
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
-const COMMANDS = { dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

@@ -14,7 +14,8 @@ Work item: **$ARGUMENTS** — an ID, an idea or a description. (If this shows a 
 
 - Never merge, {{#vcs.pr}}push to `{{git.base}}`, {{/vcs.pr}}deploy, or read, print or commit secrets (`.env*` and other local config files).
 - The gate's checks come from the main checkout's `.relay/config.json`. Never edit `.relay/` or other protected files ({{protected}}) to make the gate pass.
-- Read only what the next step needs: summaries and first lines before whole files, `grep` before reading folders. Tests and builds with quiet output; read failures only.
+{{#each rules}}- {{.}}
+{{/each}}- Read only what the next step needs: summaries and first lines before whole files, `grep` before reading folders. Tests and builds with quiet output; read failures only.
 
 ## 1. Context
 
@@ -41,7 +42,7 @@ Plan in ≤ 15 lines: AC, approach, files, tests to add, risks, open questions �
 
 ## 4. Build — phase `build`
 
-1. `relay worktree <id> --slug "<2-4 words>"` → branch and worktree (it copies local config files without printing them){{#each worktreeSetup}}; then `{{.}}`{{/each}}. Work only inside the worktree it prints: absolute paths, `git -C <worktree>`.
+1. `relay worktree <id> --slug "<2-4 words>"` → branch and worktree (it copies local config files without printing them){{#each worktreeSetup}}; then: {{.}}{{/each}}. Work only inside the worktree it prints: absolute paths, `git -C <worktree>`.
 2. **Tests first:** for each AC write or extend a test that fails without the change (a bug → a regression test). Pure markup/CSS may skip, with the reason in the handoff.
 3. Implement. Keep to the item's scope, match the surrounding style, no unrelated reformatting.
 4. Checkpoint after each finished chunk. Done → `relay state <id> advance` (→ `verify`).
