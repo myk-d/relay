@@ -33,3 +33,7 @@ Overwrite `Summary` and `Next`; update other sections only if they changed. Wait
 ## Keep it cheap
 
 No code, diffs, stack traces or command output in handoff.md: git and the files have them.
+
+## Hooks
+
+At four moments run `{{relay.cmd}} hooks <event> <id>`: `start` (item started or resumed), `waiting` (you ask the user), `pr` (PR opened), `done`. It prints `none` or files to follow — the user's own integrations (their tracker, a time log). Read the named section of each and do it; keep what they say private: never copy their names, paths or content into the repo, commits, PRs or handoff.

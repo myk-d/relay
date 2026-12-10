@@ -183,6 +183,63 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('cost counts the worktree once, skips other projects', /Claude Code 1k tokens \(input 1k, output 200/.test(r.stdout), r.stdout + r.stderr);
 }
 
+// autonomy
+{
+	const r0 = relay(['auto', 'S-1']);
+	check('auto refuses an item that already left its active status or lacks AC', !r0.ok && /^no — /.test(r0.out), r0.out);
+	relay(['state', 'A-1', 'init', '--title', 'Small fix', '--agent', 'claude']);
+	let r = relay(['auto', 'A-1']);
+	check('auto needs signals and AC', !r.ok && /no signals/.test(r.out) && /acceptance criteria/.test(r.out), r.out);
+	relay(['track', 'A-1', '--files', 'a.js', '--text', 'rename a label']);
+	const hf = path.join(repo, '.relay/work/A-1/handoff.md');
+	fs.writeFileSync(hf, fs.readFileSync(hf, 'utf8').replace('## Context', '## Context\n1. The label reads "Save".'));
+	r = relay(['auto', 'A-1']);
+	check('auto ok for a small clear item', r.ok && /^ok/.test(r.out), r.out);
+	relay(['track', 'A-1', '--files', 'src/auth/login.js', '--text', 'x']);
+	r = relay(['auto', 'A-1']);
+	check('auto refuses risky files', !r.ok && /risky: src\/auth\/login.js/.test(r.out), r.out);
+	check('relay-run skill generated', /relay auto <id>` decides/.test(fs.readFileSync(path.join(repo, '.claude/skills/relay-run/SKILL.md'), 'utf8')) || /auto <id>` decides/.test(fs.readFileSync(path.join(repo, '.claude/skills/relay-run/SKILL.md'), 'utf8')));
+}
+
+// private integrations
+{
+	const idir = path.join(tmp, 'integrations');
+	const ienv = { ...env, RELAY_INTEGRATIONS: idir };
+	const run = (a) => { const x = spawnSync('node', [bin, ...a], { cwd: repo, encoding: 'utf8', env: ienv }); return { ok: x.status === 0, out: (x.stdout + x.stderr).trim() }; };
+	check('no hooks by default', run(['hooks', 'start', 'S-1']).out === 'none');
+	const src = path.join(tmp, 'mytracker.md');
+	fs.writeFileSync(src, '---\nevents: start, done\n---\n## start\nmark it\n## done\nclose it\n');
+	check('integration added', run(['integration', 'add', 'mytracker', '--file', src]).ok);
+	const r = run(['hooks', 'start', 'S-1']);
+	check('hook printed for its event', /mytracker\.md — section "start" for item S-1/.test(r.out), r.out);
+	check('no hook for other events', run(['hooks', 'waiting']).out === 'none');
+	const gen = spawnSync('git', ['grep', '-l', 'mytracker'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
+	check('integration name in no tracked file', gen === '', gen);
+	const exclude = fs.readFileSync(path.join(repo, '.git/info/exclude'), 'utf8');
+	check('local.json excluded', exclude.includes('/.relay/local.json'));
+	const skills = fs.readdirSync(path.join(repo, '.claude/skills')).map((d) => fs.readFileSync(path.join(repo, '.claude/skills', d, 'SKILL.md'), 'utf8')).join('');
+	check('generated skills never name integrations', !skills.includes('mytracker'));
+}
+
+// more trackers and agents
+{
+	const d = path.join(tmp, 'az');
+	fs.mkdirSync(d);
+	const g = (a) => spawnSync('git', a, { cwd: d, encoding: 'utf8', env });
+	g(['init', '-q', '-b', 'develop']);
+	g(['commit', '-q', '--allow-empty', '-m', 'i']);
+	g(['remote', 'add', 'origin', 'https://dev.azure.com/acme/Shop%20App/_git/web']);
+	const x = spawnSync('node', [bin, 'init', '--agents', 'claude,gemini,cursor,copilot', '--tracker', 'azure'], { cwd: d, encoding: 'utf8', env });
+	check('azure detected from origin', x.status === 0 && /tracker azure, vcs azure/.test(x.stdout), x.stdout + x.stderr);
+	const c = JSON.parse(fs.readFileSync(path.join(d, '.relay/config.json'), 'utf8'));
+	check('azure org, project and repo', c.vcs.org === 'https://dev.azure.com/acme' && c.vcs.project === 'Shop App' && c.vcs.repo === 'web' && c.tracker.project === 'Shop App', JSON.stringify(c.vcs));
+	check('gemini, cursor, copilot share .agents/skills', fs.existsSync(path.join(d, '.agents/skills/relay-task/SKILL.md')));
+	check('azure PR command rendered', /az repos pr create --org https:\/\/dev.azure.com\/acme --project "Shop App" --repository web/.test(fs.readFileSync(path.join(d, '.agents/skills/relay-task/vcs.md'), 'utf8')));
+	const j = spawnSync('node', [bin, 'init', '--force', '--tracker', 'jira', '--site', 'acme.atlassian.net', '--tracker-project', 'SHOP'], { cwd: d, encoding: 'utf8', env });
+	check('jira tracker', j.status === 0 && /jira issue view <key>/.test(fs.readFileSync(path.join(d, '.claude/skills/relay-task/tracker.md'), 'utf8')), j.stderr);
+	check('jira without a site refused', spawnSync('node', [bin, 'init', '--force', '--tracker', 'jira'], { cwd: d, encoding: 'utf8', env }).status !== 0);
+}
+
 // local vcs: no worktrees, works on the main checkout
 const local = path.join(tmp, 'fw');
 fs.mkdirSync(local);

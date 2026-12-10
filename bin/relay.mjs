@@ -20,7 +20,10 @@ const TARGETS = {
 	claude: { skills: '.claude/skills', roles: '.claude/agents', label: 'Claude Code' },
 	agents: { skills: '.agents/skills', roles: null, label: 'Codex, Antigravity' },
 };
-const AGENT_TARGET = { claude: 'claude', codex: 'agents', antigravity: 'agents' };
+// Codex, Antigravity, Gemini CLI, Cursor and Copilot all read project skills from .agents/skills (the open SKILL.md standard).
+const AGENT_TARGET = { claude: 'claude', codex: 'agents', antigravity: 'agents', gemini: 'agents', cursor: 'agents', copilot: 'agents' };
+const TRACKERS = ['none', 'github', 'gitlab', 'jira', 'linear', 'azure'];
+const VCSES = ['github', 'gitlab', 'azure', 'local'];
 
 const TRACKS = {
 	quick: ['plan', 'build', 'verify', 'ship', 'done'],
@@ -111,7 +114,8 @@ const configFile = (root) => path.join(root, '.relay', 'config.json');
 function loadConfig(root) {
 	const f = configFile(root);
 	if (!exists(f)) die(`no ${f}. Run \`relay init\` in this project (see INSTALL.md).`);
-	const cfg = merge(readJson(path.join(HOME, 'core', 'defaults.json')), readJson(f));
+	const local = path.join(root, '.relay', 'local.json'); // per-machine settings, never committed
+	const cfg = merge(merge(readJson(path.join(HOME, 'core', 'defaults.json')), readJson(f)), exists(local) ? readJson(local) : {});
 	const repo = path.basename(root);
 	cfg.relay = { version: VERSION, cmd: `node ${slash(BIN)}` };
 	cfg.repoName = repo;
@@ -124,6 +128,7 @@ function loadConfig(root) {
 	const names = Object.keys(roleDefs);
 	cfg.roleList = names.map((name, i) => ({ name, mode: cfg.roles[name]?.mode ?? roleDefs[name].default, last: i === names.length - 1 }));
 	cfg.docs = { separate: cfg.git.docFlow === 'separate' };
+	cfg.autonomy.tracksText = cfg.autonomy.tracks.join(' or ');
 	return cfg;
 }
 const workDir = (root, id) => path.join(root, '.relay', 'work', validId(id));
@@ -230,7 +235,7 @@ function addExcludes(root, cfg, rels) {
 	if (!common) return;
 	const f = path.join(common, 'info', 'exclude');
 	const cur = exists(f) ? fs.readFileSync(f, 'utf8') : '';
-	const dirs = new Set(['/.relay/work/', '/.relay/map/', '/.relay/manifest.json']);
+	const dirs = new Set(['/.relay/work/', '/.relay/map/', '/.relay/manifest.json', '/.relay/local.json']);
 	if (!cfg.git.commitRelayFiles) {
 		dirs.add('/.relay/');
 		for (const r of rels) {
@@ -245,10 +250,15 @@ function addExcludes(root, cfg, rels) {
 
 // ---------- init ----------
 const csv = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : undefined);
-function detectRepo(root) {
+function detectRemote(root) {
 	const url = tryGit(root, ['remote', 'get-url', 'origin']) ?? '';
-	const m = url.match(/github\.com[:/]([^/]+\/[^/.]+?)(\.git)?$/);
-	return m ? m[1] : '';
+	let m = url.match(/github\.com[:/]([^/]+\/[^/.]+?)(\.git)?$/);
+	if (m) return { host: 'github', repo: m[1] };
+	m = url.match(/gitlab\.com[:/](.+?)(\.git)?$/);
+	if (m) return { host: 'gitlab', repo: m[1] };
+	m = url.match(/dev\.azure\.com[:/](?:v3\/)?([^/]+)\/([^/]+)\/(?:_git\/)?([^/]+?)$/) ?? url.match(/([^/.@]+)\.visualstudio\.com\/([^/]+)\/_git\/([^/]+?)$/);
+	if (m) return { host: 'azure', org: `https://dev.azure.com/${m[1]}`, project: decodeURIComponent(m[2]), repo: m[3] };
+	return { host: '', repo: '' };
 }
 function detectChecks(root) {
 	const pj = path.join(root, 'package.json');
@@ -266,21 +276,41 @@ function cmdInit(args) {
 	const root = mainCheckout(args.project ?? process.cwd());
 	const f = configFile(root);
 	if (exists(f) && !args.force) die(`${f} already exists. Edit it and run \`relay update\`, or pass --force to start over.`);
-	const repo = detectRepo(root);
+	const remote = detectRemote(root);
+	const repo = remote.repo;
 	const base = args.base ?? tryGit(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])?.replace(/^origin\//, '') ?? tryGit(root, ['branch', '--show-current']) ?? 'main';
-	const vcs = args.vcs ?? (repo ? 'github' : 'local');
+	const vcs = args.vcs ?? (remote.host || 'local');
+	const org = args.org ?? remote.org;
+	const tproject = args['tracker-project'] ?? remote.project;
+	const states = (a, r) => ({ active: a, review: r });
+	const trackers = {
+		none: () => ({ type: 'none', label: 'stories', dir: 'docs/stories' }),
+		github: () => ({ type: 'github', label: 'GitHub Issues', repo: args.repo ?? repo }),
+		gitlab: () => ({ type: 'gitlab', label: 'GitLab Issues', repo: args.repo ?? repo }),
+		jira: () => ({ type: 'jira', label: 'Jira', site: args.site ?? die('tracker jira needs --site your.atlassian.net'), project: tproject ?? die('tracker jira needs --tracker-project KEY'), states: states('In Progress', 'In Review') }),
+		linear: () => ({ type: 'linear', label: 'Linear', team: args.team ?? die('tracker linear needs --team KEY'), states: states('In Progress', 'In Review') }),
+		azure: () => ({ type: 'azure', label: 'Azure Boards', org: org ?? die('tracker azure needs --org https://dev.azure.com/<org>'), project: tproject ?? die('tracker azure needs --tracker-project <project>'), states: states('Active', 'Resolved') }),
+	};
+	const vcses = {
+		local: () => ({ type: 'local' }),
+		github: () => ({ type: 'github', repo: args.repo ?? repo, draft: true }),
+		gitlab: () => ({ type: 'gitlab', repo: args.repo ?? repo, draft: true }),
+		azure: () => ({ type: 'azure', org: org ?? die('vcs azure needs --org'), project: args['vcs-project'] ?? remote.project ?? die('vcs azure needs --vcs-project'), repo: args.repo ?? repo, draft: true }),
+	};
+	const tracker = args.tracker ?? 'none';
+	if (!trackers[tracker]) die(`unknown tracker "${tracker}" (${TRACKERS.join(' | ')})`);
+	if (!vcses[vcs]) die(`unknown vcs "${vcs}" (${VCSES.join(' | ')})`);
 	const cfg = {
 		agents: csv(args.agents) ?? ['claude', 'codex'],
 		language: { replies: args.replies ?? 'English', content: args.content ?? 'English' },
-		tracker: args.tracker === 'github' ? { type: 'github', label: 'GitHub Issues', repo: args.repo ?? repo } : { type: 'none', label: 'stories', dir: 'docs/stories' },
-		vcs: vcs === 'local' ? { type: 'local' } : { type: 'github', repo: args.repo ?? repo, draft: true },
+		tracker: trackers[tracker](),
+		vcs: vcses[vcs](),
 		git: { base, worktrees: vcs !== 'local' },
 		checks: detectChecks(root),
 	};
 	for (const a of cfg.agents) if (!AGENT_TARGET[a]) die(`unknown agent "${a}". Known: ${Object.keys(AGENT_TARGET).join(', ')}`);
-	if (!['none', 'github'].includes(cfg.tracker.type)) die(`unknown tracker "${args.tracker}" (none | github)`);
-	if (!['github', 'local'].includes(cfg.vcs.type)) die(`unknown vcs "${args.vcs}" (github | local)`);
-	if (cfg.vcs.type === 'github' && !cfg.vcs.repo) die('vcs github needs --repo owner/name (no GitHub origin found)');
+	if (['github', 'gitlab', 'azure'].includes(cfg.vcs.type) && !cfg.vcs.repo) die(`vcs ${cfg.vcs.type} needs --repo (no matching origin found)`);
+	if (['github', 'gitlab'].includes(cfg.tracker.type) && !cfg.tracker.repo) die(`tracker ${cfg.tracker.type} needs --repo`);
 	writeJson(f, cfg);
 	console.log(`wrote ${path.relative(root, f)} — agents ${cfg.agents.join(', ')}, tracker ${cfg.tracker.type}, vcs ${cfg.vcs.type}, base ${base}`);
 	console.log(`checks: build ${cfg.checks.build || '—'} · lint ${cfg.checks.lint || '—'} · test ${cfg.checks.test || '—'}`);
@@ -631,6 +661,84 @@ function cmdCost(args) {
 	if (args.save) { st.cost = { ...total, at: now() }; saveState(root, st, `cost ${kfmt(total.input + total.output)}`, args.agent); }
 }
 
+// ---------- autonomy ----------
+// Can this item run without stopping at plan and commit? Deterministic: the agent asks, the CLI answers.
+function cmdAuto(args) {
+	const root = mainCheckout(process.cwd());
+	const cfg = loadConfig(root);
+	const a = cfg.autonomy;
+	const id = validId(args._[0]);
+	const st = loadState(root, id);
+	const no = [];
+	if (!a.enabled) no.push('autonomy is off in the config (autonomy.enabled)');
+	if (!a.tracks.includes(st.track)) no.push(`track ${st.track} (allowed: ${a.tracks.join(', ')})`);
+	if (!cfg.checks.build && !cfg.checks.test) no.push('no build or test command for the gate');
+	if (!st.signals) no.push('no signals yet: run `relay track <id>` first');
+	else {
+		if (st.signals.riskyFiles.length || st.signals.riskyWords.length) no.push(`risky: ${[...st.signals.riskyFiles, ...st.signals.riskyWords].slice(0, 5).join(', ')}`);
+		if (st.signals.files > a.maxFiles) no.push(`${st.signals.files} files (max ${a.maxFiles})`);
+	}
+	const h = path.join(workDir(root, id), 'handoff.md');
+	const ctx = exists(h) ? (fs.readFileSync(h, 'utf8').split(/^## /m).find((x) => x.startsWith('Context')) ?? '') : '';
+	if (!/^\s*1[.)]\s+\S/m.test(ctx)) no.push('no numbered acceptance criteria in the handoff Context');
+	if (st.status !== 'active') no.push(`status ${st.status}`);
+	console.log(no.length ? `no — ${no.join('; ')}` : `ok — ${id} may run on its own until the branch is ready (PR still asks)`);
+	if (no.length) process.exitCode = 1;
+}
+
+// ---------- integrations ----------
+// Private, per-machine instructions (your own tracker, a time log…) kept outside the repo in ~/.relay/integrations/<name>.md
+// and enabled per project in .relay/local.json. Skills only call `relay hooks <event>`; names never reach generated files.
+const integrationsDir = () => process.env.RELAY_INTEGRATIONS ?? path.join(os.homedir(), '.relay', 'integrations');
+const HOOK_EVENTS = ['start', 'waiting', 'pr', 'done'];
+function readIntegration(name) {
+	const f = path.join(integrationsDir(), `${name}.md`);
+	if (!exists(f)) return null;
+	const text = fs.readFileSync(f, 'utf8');
+	const fm = text.match(/^---\n([\s\S]*?)\n---/);
+	const events = csv(fm?.[1].match(/^events:\s*(.+)$/m)?.[1]) ?? HOOK_EVENTS;
+	return { name, file: slash(f), events };
+}
+function cmdIntegration(args) {
+	const root = mainCheckout(process.cwd());
+	const lf = path.join(root, '.relay', 'local.json');
+	const local = exists(lf) ? readJson(lf) : {};
+	const list = new Set(local.integrations ?? []);
+	const [action, name] = args._;
+	if (action === 'list' || !action) {
+		const all = exists(integrationsDir()) ? fs.readdirSync(integrationsDir()).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)) : [];
+		if (!all.length) return console.log(`no integrations in ${slash(integrationsDir())}`);
+		for (const n of all) console.log(`${list.has(n) ? '●' : '○'} ${n} — ${readIntegration(n).events.join(', ')}`);
+		return;
+	}
+	if (!/^[a-z0-9][a-z0-9-]*$/.test(name ?? '')) die('integration name: lowercase letters, digits and dashes');
+	if (action === 'add') {
+		if (args.file) {
+			const src = path.resolve(expand(args.file));
+			if (!exists(src)) die(`no file ${src}`);
+			fs.mkdirSync(integrationsDir(), { recursive: true });
+			fs.copyFileSync(src, path.join(integrationsDir(), `${name}.md`));
+		}
+		if (!readIntegration(name)) die(`no ${slash(integrationsDir())}/${name}.md — pass --file <instructions.md>`);
+		list.add(name);
+	} else if (action === 'remove') list.delete(name);
+	else die(`unknown integration action "${action}" (list | add | remove)`);
+	local.integrations = [...list];
+	writeJson(lf, local);
+	addExcludes(root, loadConfig(root), []);
+	console.log(`${action === 'add' ? 'enabled' : 'disabled'} ${name} in this project (.relay/local.json, not committed)`);
+}
+function cmdHooks(args) {
+	const root = mainCheckout(process.cwd());
+	const event = args._[0];
+	if (!HOOK_EVENTS.includes(event)) die(`event: ${HOOK_EVENTS.join(' | ')}`);
+	const lf = path.join(root, '.relay', 'local.json');
+	const names = exists(lf) ? readJson(lf).integrations ?? [] : [];
+	const hits = names.map(readIntegration).filter((x) => x && x.events.includes(event));
+	if (!hits.length) return console.log('none');
+	for (const x of hits) console.log(`follow ${x.file} — section "${event}"${args._[1] ? ` for item ${args._[1]}` : ''}`);
+}
+
 // ---------- list / doctor ----------
 function cmdList() {
 	const root = mainCheckout(process.cwd());
@@ -658,7 +766,7 @@ function cmdDoctor(args) {
 }
 
 // ---------- main ----------
-const VALUE_FLAGS = ['phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug'];
+const VALUE_FLAGS = ['site', 'team', 'org', 'tracker-project', 'vcs-project', 'file', 'events', 'phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug'];
 function parseArgs(argv) {
 	const args = { _: [] };
 	for (let i = 0; i < argv.length; i++) {
@@ -672,7 +780,9 @@ function parseArgs(argv) {
 	return args;
 }
 const HELP = `relay ${VERSION}
-  init [--agents claude,codex,antigravity] [--tracker none|github] [--vcs github|local] [--repo owner/name]
+  init [--agents claude,codex,antigravity,gemini,cursor,copilot] [--tracker none|github|gitlab|jira|linear|azure]
+       [--vcs github|gitlab|azure|local] [--repo owner/name] [--site x.atlassian.net] [--team KEY]
+       [--org https://dev.azure.com/org] [--tracker-project P] [--vcs-project P]
        [--base main] [--replies <language>] [--content <language>]     write .relay/config.json and generate files
   update [--force] [--dry-run]                     regenerate skills and roles from .relay/config.json
   doctor [--verbose]                               resolved config and what is generated
@@ -685,8 +795,11 @@ const HELP = `relay ${VERSION}
   state <id> init … [--phase build --feature slug --parent id]   a story whose plan was approved with its feature
   state <id> split S-2,S-3                         close a feature item in its plan phase, recording its stories
   map [status|stamp]                               is the project map fresh; record its commit after relay-map wrote it
+  auto <id>                                        may this item run without stopping (autonomy rules)
+  hooks <start|waiting|pr|done> [<id>]             your private integrations to follow at this event
+  integration [list | add <name> [--file f.md] | remove <name>]   enable your own integrations here (never committed)
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
-const COMMANDS = { map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

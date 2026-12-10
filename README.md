@@ -4,7 +4,7 @@
 
 Relay gives your coding agents — Claude Code, Codex, Antigravity — one shared way of working on a task: plan, build, verify, ship. The deterministic parts (state, phase transitions, the check gate, worktrees) are a small CLI, so agents spend tokens only where judgement is needed. When one agent hits its usage limit, open another in the same folder and say `relay-continue <id>`.
 
-> Status: early (0.2). Quick, standard and full tracks with nine roles, a project map and per-item cost. Autonomous runs, more trackers and agents, and the dashboard are next.
+> Status: early (0.3). Quick, standard and full tracks with nine roles, a project map, per-item cost, autonomous runs, six agents, six trackers. A dashboard and migration from older setups are next.
 
 ## Install
 
@@ -29,6 +29,7 @@ In your agent:
 | `relay-task 42` or `relay-task add a dark mode toggle` | context → track and plan (waits for your yes) → worktree → tests first → code → gate → review if risky → commit and draft PR (asks first) |
 | `relay-task new feature: shared shopping lists` | full track: requirements (product, optional challenger) → design (architect, data, ux, security) → stories (lead) → each story as a quick item |
 | `relay-continue 42` | another agent (or a new session) continues from the handoff without redoing work |
+| `relay-run 12 13 14` | small, clear, non-risky items done on their own up to a ready branch; you open the PRs |
 | `relay-map` | builds or refreshes the project map that every role reads instead of exploring the code |
 
 ## How it works
@@ -37,6 +38,9 @@ In your agent:
 - **Roles.** product, challenger (on request), architect, data, ux, security (on risk), lead, reviewer, qa. In Claude Code each is a subagent on its model tier; elsewhere the agent plays the role inline from the same instructions. Turn any role off in the config.
 - **Docs.** One folder per feature: `docs/features/<slug>/requirements.md`, `design.md`, `security.md`, each opening with a one-line summary that agents read first. A big feature becomes self-contained stories that carry only the excerpts they need. Docs reach the base branch only through PRs — with the code, or on separate `ba/` and `arch/` branches.
 - **Project map.** `.relay/map/` holds a ≤ 100-line overview and one card per module; `relay map status` tells which modules changed since, so only those are refreshed.
+- **Autonomy.** `relay auto <id>` decides, not the agent: quick or standard track, numbered AC, a gate to run, no risky signals, ≤ 12 files. Never merge, push to base, deploy or open a PR on its own.
+- **Agents and trackers.** Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Copilot. Tasks in markdown, GitHub, GitLab, Jira, Linear or Azure Boards; code through GitHub, GitLab, Azure Repos or local commits.
+- **Your own integrations.** Private instructions in `~/.relay/integrations/`, enabled per project in an uncommitted file; skills only call `relay hooks <event>`, so nothing about them reaches the repo.
 - **Cost.** `relay cost <id>` sums Claude Code tokens for the item from local transcripts.
 - **State and handoff.** Each item has `.relay/work/<id>/state.json` (written only by the CLI) and `handoff.md` (written by agents: summary, plan, decisions, next). Both stay local.
 - **Gate.** `relay gate <id>` checks protected files and runs build, lint and test from the main checkout's config, so a branch can't change what it is judged by. Leaving `verify` needs a passing gate on the exact current code.
@@ -54,6 +58,9 @@ relay worktree <id> [--slug words]
 relay gate <id>
 relay map [status|stamp]
 relay cost <id>
+relay auto <id>
+relay hooks <event> [<id>]
+relay integration [list|add|remove]
 ```
 
 ## Configuration

@@ -17,4 +17,4 @@ The handoff is the context. Don't re-read the tracker, specs or whole files unle
    `git -C <worktree> status --short` · `git -C <worktree> log --oneline <base>..HEAD` · `git -C <worktree> diff --stat <base>`.
    Files changed that the handoff doesn't mention → read only their diffs.
 5. Tell the user in ≤ 6 lines: phase, what's done, what's next, any mismatch between handoff and git. `Next` starts with `WAITING:` → ask that question again and wait.
-6. `relay state <id> log "resumed by <you>"` and continue from the current phase following `../relay-task/SKILL.md` — read it from that phase on. Never redo finished phases; all its rules still apply.
+6. `relay state <id> log "resumed by <you>"`, `relay hooks start <id>`, and continue from the current phase following `../relay-task/SKILL.md` — read it from that phase on. Never redo finished phases; all its rules still apply.
