@@ -692,7 +692,7 @@ function cmdHooks(args) {
 	const names = exists(lf) ? readJson(lf).integrations ?? [] : [];
 	const hits = names.map(readIntegration).filter((x) => x && x.events.includes(event));
 	if (!hits.length) return console.log('none');
-	for (const x of hits) console.log(`follow ${x.file} — section "${event}"${args._[1] ? ` for item ${args._[1]}` : ''}`);
+	for (const x of hits) console.log(event === 'tracker' ? `follow ${x.file} for every tracker action` : `follow ${x.file} — section "${event}"${args._[1] ? ` for item ${args._[1]}` : ''}`);
 }
 
 // ---------- migrate from factory ----------
@@ -736,6 +736,8 @@ function cmdMigrate(args) {
 		} else notes.push(`no generated tracker.md found for "${tt}": write ${slash(integrationsDir())}/${integration}.md yourself (events: tracker)`);
 	}
 	const fchk = fc.checks ?? {};
+	// factory trimmed output with `| tail`; the gate keeps the output itself, and a pipe would hide a failing exit code.
+	const cleanCheck = (c) => (c ?? '').replace(/\s*2>&1\s*\|\s*tail\s+-n\s*\d+\s*$/, '').replace(/\s*\|\s*tail\s+-n\s*\d+\s*$/, '').trim();
 	const rules = [...(fc.scope?.rules ?? []), ...(fchk.extra ?? []).map((x) => `Before calling it done: ${x}`), ...(fc.skills?.notes ?? [])];
 	const cfg = {
 		agents: agents.length ? agents : ['claude'],
@@ -744,7 +746,7 @@ function cmdMigrate(args) {
 		vcs,
 		git: { remote: fg.remote ?? 'origin', base, branch, worktrees: !!ownBranches && vcs.type !== 'local', ...(fg.commit ? { commit: fg.commit } : {}) },
 		...(fc.paths?.worktrees ? { paths: { worktrees: fc.paths.worktrees } } : {}),
-		checks: { build: fchk.build ?? '', lint: fchk.lint ?? '', test: fchk.test ?? '' },
+		checks: { build: cleanCheck(fchk.build), lint: cleanCheck(fchk.lint), test: cleanCheck(fchk.test) },
 		copyLocal: fc.copyIgnored ?? [],
 		worktreeSetup: fc.worktreeSetup ?? [],
 		rules,
@@ -769,14 +771,19 @@ function cmdMigrate(args) {
 	// Open factory task notes → Relay items (state + handoff), so work in progress can continue with relay-continue.
 	if (args.notes) {
 		const dir = fc.paths?.notes ? path.resolve(root, expand(fc.paths.notes)) : path.join(root, '.factory', 'notes');
-		let moved = 0;
+		let moved = 0, skippedMerged = 0;
 		for (const f of exists(dir) ? fs.readdirSync(dir) : []) {
 			if (!/^[A-Za-z0-9][\w.-]*\.md$/.test(f) || /\.(brief|review-[\w-]+)\.md$/.test(f) || f === 'plan.md') continue;
 			const text = fs.readFileSync(path.join(dir, f), 'utf8');
 			const head = text.split('\n').slice(0, 8).join('\n');
 			const get = (k) => head.match(new RegExp(`(?:^|\\s)${k}:\\s*(.+?)(?=\\s{2,}\\w[\\w ]*:|$)`, 'm'))?.[1]?.trim();
-			const status = (get('Status') ?? 'in-progress').toLowerCase();
+			const step0 = get('Step') ?? '';
+			if (!/^#\s+\S+\s+[—–-]+\s+/.test(text) && !get('Status') && !step0) continue; // a report kept next to the notes, not a task
+			const status = (get('Status') ?? (/^done/i.test(step0) ? 'done' : 'in-progress')).toLowerCase();
 			if (status === 'done') continue;
+			// A note left open after its branch merged: nothing to continue.
+			const br = get('Branch');
+			if (br && br !== base && (tryGit(root, ['log', `${cfg.git.remote}/${base}`, '--merges', '--format=%s %b', '-n', '500']) ?? '').split('\n').some((l) => new RegExp(`[\\s/]${br.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`).test(l))) { skippedMerged++; continue; }
 			const id = f.slice(0, -3);
 			if (exists(stateFile(root, id))) continue;
 			const step = Number(get('Step')?.match(/^\d+/)?.[0] ?? 0);
@@ -789,7 +796,7 @@ function cmdMigrate(args) {
 			write(path.join(workDir(root, id), 'handoff.md'), `# ${id} — ${title}\n\n<!-- Migrated from a factory task note: its sections follow. Relay phase: ${phase}. Re-run the gate before shipping. -->\n\n${text.split('\n').slice(1).join('\n')}`);
 			moved++;
 		}
-		console.log(`${moved} open factory note(s) → .relay/work (continue each with relay-continue <id>)`);
+		console.log(`${moved} open factory note(s) → .relay/work (continue each with relay-continue <id>)${skippedMerged ? `; ${skippedMerged} skipped: their branch is already merged` : ''}`);
 	}
 	const old = ['.claude/skills', '.agents/skills', '.agent/skills'].flatMap((d) => (exists(path.join(root, d)) ? fs.readdirSync(path.join(root, d)).filter((n) => !n.startsWith('relay-')).map((n) => `${d}/${n}`) : []));
 	if (old.length) console.log(`factory skills still here (${old.length}): keep them until you finish open factory work, then remove them and .factory/`);
