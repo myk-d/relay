@@ -1,0 +1,8 @@
+# Running a role
+
+Roles in this project: {{#each roleList}}`{{name}}` ({{mode}}){{^last}}, {{/last}}{{/each}}. `on` = runs in its phase; `request` = only when the user asks; `signal` = when the item has risky signals or the user asks; `off` = never.
+
+{{#subagents}}**Here:** launch the `relay-<role>` subagent. Prompt with identifiers only, e.g. `Item <id>. Feature <slug>. Docs {{paths.docs}}/features/<slug>/. Worktree <path>. Base <base>.` It writes its file and replies with one line. Don't paste documents into the prompt: it reads them itself.
+{{/subagents}}{{^subagents}}**Here (no subagents):** do the role yourself: read `roles/<role>.md` (next to this skill), read only its inputs, write its output, then continue. Keep your own reasoning out of the file: write it as a reviewer who has not seen the conversation would.
+{{/subagents}}
+After a role: read the first line of its file, not the whole file, unless the next step needs it.

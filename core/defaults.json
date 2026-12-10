@@ -9,9 +9,11 @@
 		"branch": "feature/{id}-{slug}",
 		"commit": "`type: summary` (feat, fix, refactor, docs, test, chore), one line",
 		"worktrees": true,
-		"commitRelayFiles": false
+		"commitRelayFiles": false,
+		"docFlow": "with-code",
+		"docBranches": { "product": "ba/{slug}", "architect": "arch/{slug}" }
 	},
-	"paths": { "worktrees": "../{repo}-worktrees" },
+	"paths": { "worktrees": "../{repo}-worktrees", "docs": "docs" },
 	"checks": { "build": "", "lint": "", "test": "", "timeoutMinutes": 15 },
 	"protected": [".relay/**"],
 	"copyLocal": [],
@@ -26,13 +28,11 @@
 		],
 		"riskyWords": ["auth", "login", "password", "token", "secret", "permission", "role", "payment", "billing", "migration", "schema", "encrypt", "personal data", "gdpr", "delete account", "dependency", "upgrade"]
 	},
-	"checkpoints": { "plan": "ask", "commit": "ask" },
+	"checkpoints": { "discover": "ask", "design": "ask", "spec": "ask", "plan": "ask", "commit": "ask" },
 	"fixAttempts": 2,
 	"review": { "code": "risky" },
 	"models": {
 		"claude": { "small": "haiku", "medium": "sonnet", "large": "opus" }
 	},
-	"roles": {
-		"reviewer": { "tier": "medium" }
-	}
+	"roles": {}
 }

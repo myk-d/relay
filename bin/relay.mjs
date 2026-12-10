@@ -119,6 +119,11 @@ function loadConfig(root) {
 	cfg.vcs.pr = cfg.vcs.type !== 'local';
 	cfg.ask = Object.fromEntries(Object.entries(cfg.checkpoints).map(([k, v]) => [k, v !== 'auto']));
 	cfg.ask.pr = true; // opening a PR always waits for the user: they may want a visual check, a review or just to read the code first
+	const roleDefs = readJson(path.join(HOME, 'core', 'roles.json'));
+	cfg.roleDefs = roleDefs;
+	const names = Object.keys(roleDefs);
+	cfg.roleList = names.map((name, i) => ({ name, mode: cfg.roles[name]?.mode ?? roleDefs[name].default, last: i === names.length - 1 }));
+	cfg.docs = { separate: cfg.git.docFlow === 'separate' };
 	return cfg;
 }
 const workDir = (root, id) => path.join(root, '.relay', 'work', validId(id));
@@ -144,6 +149,10 @@ function targetsOf(cfg) {
 	return [...out];
 }
 
+function listFiles(dir, prefix = '') {
+	return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? listFiles(path.join(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]));
+}
+
 // Builds the list of files to generate: { rel, content }
 function plan(root) {
 	const cfg = loadConfig(root);
@@ -153,7 +162,7 @@ function plan(root) {
 		const t = TARGETS[target];
 		const ctx = { ...cfg, target, subagents: !!t.roles, skillsPath: t.skills };
 		for (const skill of fs.readdirSync(skillsDir)) {
-			for (const f of fs.readdirSync(path.join(skillsDir, skill))) {
+			for (const f of listFiles(path.join(skillsDir, skill))) {
 				const body = render(fs.readFileSync(path.join(skillsDir, skill, f), 'utf8'), ctx);
 				out.push({ rel: `${t.skills}/${skill}/${f}`, content: f === 'SKILL.md' ? banner(body) : body });
 			}
@@ -162,14 +171,16 @@ function plan(root) {
 			out.push({ rel: `${t.skills}/${skill}/tracker.md`, content: render(fs.readFileSync(path.join(HOME, 'adapters', 'trackers', cfg.tracker.type, 'tracker.md'), 'utf8'), ctx) });
 			out.push({ rel: `${t.skills}/${skill}/vcs.md`, content: render(fs.readFileSync(path.join(HOME, 'adapters', 'vcs', cfg.vcs.type, 'vcs.md'), 'utf8'), ctx) });
 		}
-		if (t.roles)
-			for (const f of fs.readdirSync(path.join(HOME, 'core', 'roles'))) {
-				const role = f.replace(/\.md$/, '');
-				const rc = cfg.roles[role] ?? {};
-				const model = (tier) => cfg.models[target]?.[tier] ?? tier;
-				const rctx = { ...ctx, role: { ...rc, model: model(rc.tier ?? 'medium') } };
-				out.push({ rel: `${t.roles}/relay-${role}.md`, content: banner(render(fs.readFileSync(path.join(HOME, 'core', 'roles', f), 'utf8'), rctx)) });
+		if (t.roles) {
+			const tpl = fs.readFileSync(path.join(HOME, 'core', 'shared', 'subagent.md'), 'utf8');
+			for (const { name, mode } of cfg.roleList) {
+				if (mode === 'off') continue;
+				const def = cfg.roleDefs[name];
+				const tier = cfg.roles[name]?.tier ?? def.tier;
+				const rctx = { ...ctx, roleName: name, roleDescription: def.description, roleModel: cfg.models[target]?.[tier] ?? tier };
+				out.push({ rel: `${t.roles}/relay-${name}.md`, content: banner(render(tpl, rctx)) });
 			}
+		}
 	}
 	return { cfg, out };
 }
@@ -219,7 +230,7 @@ function addExcludes(root, cfg, rels) {
 	if (!common) return;
 	const f = path.join(common, 'info', 'exclude');
 	const cur = exists(f) ? fs.readFileSync(f, 'utf8') : '';
-	const dirs = new Set(['/.relay/work/', '/.relay/manifest.json']);
+	const dirs = new Set(['/.relay/work/', '/.relay/map/', '/.relay/manifest.json']);
 	if (!cfg.git.commitRelayFiles) {
 		dirs.add('/.relay/');
 		for (const r of rels) {
@@ -291,7 +302,9 @@ function cmdState(args) {
 		const cfg = loadConfig(root);
 		const track = args.track ?? 'quick';
 		if (!TRACKS[track]) die(`unknown track "${track}" (quick | standard | full)`);
-		const st = { id, title: args.title ?? '', track, phase: TRACKS[track][0], status: 'active', base: `${cfg.git.remote}/${cfg.git.base}`, branch: null, worktree: null, lock: agent ? { agent, at: now() } : null, gate: null, signals: null, created: now(), updated: null, history: [] };
+		const phase = args.phase ?? TRACKS[track][0];
+		if (!TRACKS[track].includes(phase) || phase === 'done') die(`phase "${phase}" is not on track ${track} (${TRACKS[track].join(', ')})`);
+		const st = { id, title: args.title ?? '', track, phase, status: 'active', base: `${cfg.git.remote}/${cfg.git.base}`, branch: null, worktree: null, feature: args.feature ?? null, parent: args.parent ?? null, children: [], lock: agent ? { agent, at: now() } : null, gate: null, signals: null, created: now(), updated: null, history: [] };
 		saveState(root, st, 'init', agent);
 		const hf = path.join(workDir(root, id), 'handoff.md');
 		if (!exists(hf)) write(hf, render(fs.readFileSync(path.join(HOME, 'core', 'shared', 'handoff.md'), 'utf8'), { id, title: st.title }));
@@ -348,7 +361,7 @@ function cmdState(args) {
 			return console.log(`${id}: ${to}`);
 		}
 		case 'set': {
-			const allowed = ['title', 'branch', 'worktree', 'base', 'pr'];
+			const allowed = ['title', 'branch', 'worktree', 'base', 'pr', 'feature'];
 			for (const kv of rest) {
 				const [k, ...v] = kv.split('=');
 				if (!allowed.includes(k)) die(`can't set "${k}" (allowed: ${allowed.join(', ')})`);
@@ -360,6 +373,18 @@ function cmdState(args) {
 		case 'log':
 			saveState(root, st, rest.join(' ').slice(0, 160), agent);
 			return console.log('logged');
+		case 'split': {
+			const kids = csv(rest[0]) ?? die('split needs story ids: relay state <id> split S-2,S-3');
+			const missing = kids.filter((k) => !exists(stateFile(root, validId(k))));
+			if (missing.length) die(`no state for ${missing.join(', ')}: init each story first`);
+			if (!['plan'].includes(st.phase)) die(`split happens in the plan phase; "${id}" is in ${st.phase}`);
+			st.children = kids;
+			st.phase = 'done';
+			st.status = 'done';
+			st.lock = null;
+			saveState(root, st, `split into ${kids.join(', ')}`, agent);
+			return console.log(`${id}: done, split into ${kids.join(', ')}`);
+		}
 		default:
 			die(`unknown state action "${action}"`);
 	}
@@ -371,6 +396,8 @@ function print(st, args) {
 	if (st.branch || st.worktree) console.log(`branch ${st.branch ?? '—'} · worktree ${st.worktree ?? '—'} · base ${st.base}`);
 	if (st.gate) console.log(`gate ${st.gate.pass ? 'PASS' : 'FAIL'} at ${st.gate.at.slice(0, 16).replace('T', ' ')} — ${st.gate.summary}`);
 	if (st.pr) console.log(`pr ${st.pr}`);
+	if (st.feature || st.parent || st.children?.length) console.log(`feature ${st.feature ?? '—'}${st.parent ? ` · part of ${st.parent}` : ''}${st.children?.length ? ` · stories ${st.children.join(', ')}` : ''}`);
+	if (st.signals) console.log(`signals ${st.signals.suggested}${st.signals.riskyFiles.length || st.signals.riskyWords.length ? ` — risky: ${[...st.signals.riskyFiles, ...st.signals.riskyWords].slice(0, 6).join(', ')}` : ''}`);
 	for (const h of st.history.slice(-5)) console.log(`  ${h.at.slice(5, 16).replace('T', ' ')} [${h.agent}] ${h.event}`);
 }
 
@@ -495,6 +522,115 @@ function copyLocal(main, wt, cfg, force) {
 	return n;
 }
 
+// ---------- project map ----------
+// The map itself is written by the relay-map skill; the CLI only says what is stale and records the commit.
+function cmdMap(args) {
+	const root = mainCheckout(process.cwd());
+	const dir = path.join(root, '.relay', 'map');
+	const mf = path.join(dir, 'map.json');
+	const action = args._[0] ?? 'status';
+	if (action === 'stamp') {
+		if (!exists(mf) || !exists(path.join(dir, 'overview.md'))) die('write .relay/map/map.json and overview.md first (relay-map skill)');
+		const m = readJson(mf);
+		if (!Array.isArray(m.modules) || !m.modules.length) die('map.json needs "modules": [{ "name", "paths": [globs] }]');
+		const missing = m.modules.filter((x) => !exists(path.join(dir, 'modules', `${x.name}.md`))).map((x) => x.name);
+		if (missing.length) die(`missing module cards: ${missing.map((n) => `modules/${n}.md`).join(', ')}`);
+		m.commit = git(root, ['rev-parse', 'HEAD']);
+		m.at = now();
+		writeJson(mf, m);
+		return console.log(`map stamped at ${m.commit.slice(0, 8)} — ${m.modules.length} modules`);
+	}
+	if (action !== 'status') die(`unknown map action "${action}" (status | stamp)`);
+	if (!exists(mf) || !exists(path.join(dir, 'overview.md'))) return console.log('missing — run the relay-map skill');
+	const m = readJson(mf);
+	if (!m.commit) return console.log('missing — map.json has no commit; finish the relay-map skill with `relay map stamp`');
+	if (tryGit(root, ['cat-file', '-e', `${m.commit}^{commit}`]) === null) return console.log(`stale: all; the map's commit ${m.commit.slice(0, 8)} is gone`);
+	const changed = (tryGit(root, ['diff', '--name-only', m.commit, 'HEAD']) ?? '').split('\n').filter(Boolean);
+	if (!changed.length) return console.log(`fresh — ${m.modules.length} modules at ${m.commit.slice(0, 8)}`);
+	const hit = new Set();
+	let outside = 0;
+	for (const f of changed) {
+		const mods = m.modules.filter((x) => matchesAny(f, x.paths ?? []));
+		if (!mods.length) outside++;
+		mods.forEach((x) => hit.add(x.name));
+	}
+	console.log(`stale: ${[...hit].join(', ') || 'no module'}; ${outside} file(s) outside modules; ${changed.length} file(s) changed since ${m.commit.slice(0, 8)}`);
+}
+
+// ---------- cost ----------
+// Tokens per work item from Claude Code transcripts (~/.claude/projects/**/*.jsonl): assistant messages whose
+// working directory is the item's worktree, or whose branch is the item's branch, after the item started.
+// Other agents don't keep a readable usage log yet: their work shows only as activity in the state history.
+function claudeUsage(sinceMs, filter) {
+	const base = process.env.RELAY_CLAUDE_PROJECTS ?? path.join(os.homedir(), '.claude', 'projects');
+	const seen = new Set();
+	const total = { input: 0, output: 0, cacheRead: 0, byModel: {} };
+	const walk = (d) => {
+		let entries = [];
+		try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+		for (const e of entries) {
+			const p = path.join(d, e.name);
+			if (e.isDirectory()) walk(p);
+			else if (e.name.endsWith('.jsonl')) {
+				let st;
+				try { st = fs.statSync(p); } catch { continue; }
+				if (st.mtimeMs < sinceMs) continue;
+				for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
+					if (!line.includes('"usage"')) continue;
+					let d2;
+					try { d2 = JSON.parse(line); } catch { continue; }
+					const u = d2.message?.usage;
+					if (d2.type !== 'assistant' || !u || Date.parse(d2.timestamp) < sinceMs) continue;
+					const key = d2.message.id ?? `${p}:${d2.uuid}`;
+					if (seen.has(key) || !filter(d2)) continue;
+					seen.add(key);
+					const io = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+					total.input += io;
+					total.output += u.output_tokens ?? 0;
+					total.cacheRead += u.cache_read_input_tokens ?? 0;
+					const model = (d2.message.model ?? 'unknown').replace(/^claude-/, '').replace(/-\d{8}$/, '');
+					const bm = (total.byModel[model] ??= { input: 0, output: 0, cacheRead: 0 });
+					bm.input += io;
+					bm.output += u.output_tokens ?? 0;
+					bm.cacheRead += u.cache_read_input_tokens ?? 0;
+				}
+			}
+		}
+	};
+	walk(base);
+	return total;
+}
+const kfmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${n}`);
+function cmdCost(args) {
+	const root = mainCheckout(process.cwd());
+	const id = validId(args._[0]);
+	const st = loadState(root, id);
+	const norm = (p) => (p ? slash(path.resolve(p)).replace(/\/$/, '') : '');
+	const wt = st.worktree && norm(st.worktree) !== norm(root) ? norm(st.worktree) : '';
+	const ownBranch = st.branch && st.branch !== st.base.replace(/^[^/]+\//, '') ? st.branch : '';
+	// Work in the main checkout before the worktree exists counts while this item held a Claude lock.
+	const windows = [];
+	let open = null;
+	for (const h of st.history) {
+		const t = Date.parse(h.at);
+		if (h.agent === 'claude' && /^(init|lock|status active)/.test(h.event)) open ??= t;
+		else if (open && (/^(unlock|status (waiting|blocked|done)|phase done|lock taken over)/.test(h.event) || (h.agent !== 'claude' && /^lock/.test(h.event)))) { windows.push([open, t]); open = null; }
+	}
+	if (open) windows.push([open, Date.now()]);
+	const inWindow = (t) => windows.some(([a, b]) => t >= a && t <= b);
+	const total = claudeUsage(Date.parse(st.created), (d) => {
+		const c = norm(d.cwd);
+		if (wt && (c === wt || c.startsWith(wt + '/'))) return true;
+		if (ownBranch && d.gitBranch === ownBranch) return true;
+		return (c === norm(root) || c.startsWith(norm(root) + '/')) && inWindow(Date.parse(d.timestamp));
+	});
+	const models = Object.entries(total.byModel).map(([m, v]) => `${m} ${kfmt(v.input + v.output)}`).join(', ');
+	const agents = [...new Set(st.history.map((h) => h.agent).filter((a) => a && a !== 'cli'))];
+	const others = agents.filter((a) => a !== 'claude');
+	console.log(`${id}: Claude Code ${kfmt(total.input + total.output)} tokens (input ${kfmt(total.input)}, output ${kfmt(total.output)}, cache reads ${kfmt(total.cacheRead)})${models ? ` — ${models}` : ''}${others.length ? `; also worked on by ${others.join(', ')} (usage not readable)` : ''}`);
+	if (args.save) { st.cost = { ...total, at: now() }; saveState(root, st, `cost ${kfmt(total.input + total.output)}`, args.agent); }
+}
+
 // ---------- list / doctor ----------
 function cmdList() {
 	const root = mainCheckout(process.cwd());
@@ -522,7 +658,7 @@ function cmdDoctor(args) {
 }
 
 // ---------- main ----------
-const VALUE_FLAGS = ['project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug'];
+const VALUE_FLAGS = ['phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug'];
 function parseArgs(argv) {
 	const args = { _: [] };
 	for (let i = 0; i < argv.length; i++) {
@@ -545,8 +681,12 @@ const HELP = `relay ${VERSION}
   state <id> [get|lock|unlock|advance|track <t>|status <s> [--reason "…"]|set k=v|log "…"] [--agent <name>] [--json]
   track [<id>] [--files a,b] [--text-file f]       suggest a track from cheap signals
   worktree <id> [--slug words]                     create or reuse the item's worktree and branch, copy local files
-  gate <id> [--all]                                protected files + build, lint, test from the main checkout's config`;
-const COMMANDS = { init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+  gate <id> [--all]                                protected files + build, lint, test from the main checkout's config
+  state <id> init … [--phase build --feature slug --parent id]   a story whose plan was approved with its feature
+  state <id> split S-2,S-3                         close a feature item in its plan phase, recording its stories
+  map [status|stamp]                               is the project map fresh; record its commit after relay-map wrote it
+  cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
+const COMMANDS = { map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

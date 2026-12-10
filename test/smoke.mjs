@@ -116,6 +116,73 @@ r = relay(['state', 'S-1', 'get', '--json']);
 const st = JSON.parse(r.out);
 check('state done, lock free, history kept', st.status === 'done' && !st.lock && st.history.length > 5, r.out);
 
+// roles, phases and generated docs
+{
+	const f = (rel) => fs.readFileSync(path.join(repo, rel), 'utf8');
+	check('all role subagents for claude', ['product', 'challenger', 'architect', 'data', 'ux', 'security', 'lead', 'reviewer', 'qa'].every((r) => fs.existsSync(path.join(repo, `.claude/agents/relay-${r}.md`))));
+	check('role instructions for every target', fs.existsSync(path.join(repo, '.agents/skills/relay-task/roles/architect.md')) && fs.existsSync(path.join(repo, '.agents/skills/relay-task/phases/design.md')));
+	check('architect on the large model, product on medium', /model: opus/.test(f('.claude/agents/relay-architect.md')) && /model: sonnet/.test(f('.claude/agents/relay-product.md')));
+	check('inline roles where there are no subagents', /no subagents/.test(f('.agents/skills/relay-task/phases/running-roles.md')) && /launch the `relay-<role>` subagent/.test(f('.claude/skills/relay-task/phases/running-roles.md')));
+	check('role modes listed', /`challenger` \(request\)/.test(f('.claude/skills/relay-task/phases/running-roles.md')));
+	check('relay-map skill', fs.existsSync(path.join(repo, '.claude/skills/relay-map/SKILL.md')));
+	const c2 = JSON.parse(f('.relay/config.json'));
+	c2.roles = { challenger: { mode: 'off' } };
+	c2.git = { ...c2.git, docFlow: 'separate' };
+	fs.writeFileSync(path.join(repo, '.relay/config.json'), JSON.stringify(c2));
+	relay(['update']);
+	check('role turned off → no subagent', !fs.existsSync(path.join(repo, '.claude/agents/relay-challenger.md')));
+	check('separate doc branches', /ba\/\{slug\}/.test(f('.claude/skills/relay-task/phases/docs.md')));
+}
+
+// feature split into stories
+{
+	relay(['state', 'F-1', 'init', '--title', 'Sharing', '--track', 'full', '--agent', 'claude']);
+	let r = relay(['state', 'F-1', 'split', 'F-2']);
+	check('split refused before the plan phase', !r.ok, r.out);
+	relay(['state', 'F-1', 'set', 'feature=sharing']);
+	relay(['state', 'F-1', 'advance']); relay(['state', 'F-1', 'advance']);
+	r = relay(['state', 'F-2', 'init', '--title', 'Share link', '--track', 'quick', '--phase', 'build', '--feature', 'sharing', '--parent', 'F-1']);
+	check('story starts at build', r.ok && /phase build/.test(r.out), r.out);
+	check('phase not on track refused', !relay(['state', 'F-3', 'init', '--track', 'quick', '--phase', 'design']).ok);
+	r = relay(['state', 'F-1', 'split', 'F-2']);
+	check('feature split into stories', r.ok && /split into F-2/.test(r.out), r.out);
+	r = relay(['state', 'F-1', 'get']);
+	check('feature shows its stories', /stories F-2/.test(r.out) && /status done/.test(r.out), r.out);
+}
+
+// project map
+{
+	let r = relay(['map', 'status']);
+	check('map missing', /^missing/.test(r.out), r.out);
+	const md = path.join(repo, '.relay', 'map');
+	fs.mkdirSync(path.join(md, 'modules'), { recursive: true });
+	fs.writeFileSync(path.join(md, 'overview.md'), '# app — map\n');
+	fs.writeFileSync(path.join(md, 'map.json'), JSON.stringify({ modules: [{ name: 'core', paths: ['*.js'] }] }));
+	check('stamp refused without module cards', !relay(['map', 'stamp']).ok);
+	fs.writeFileSync(path.join(md, 'modules', 'core.md'), '# core\n');
+	r = relay(['map', 'stamp']);
+	check('map stamped', r.ok && /1 modules/.test(r.out), r.out);
+	check('map fresh', /^fresh/.test(relay(['map', 'status']).out));
+	fs.writeFileSync(path.join(repo, 'check.js'), "process.exit(0)\n");
+	fs.writeFileSync(path.join(repo, 'README.md'), 'x\n');
+	sh('git', ['add', '-A']);
+	sh('git', ['commit', '-qm', 'change']);
+	r = relay(['map', 'status']);
+	check('map stale names the module and outside files', /^stale: core; 1 file/.test(r.out), r.out);
+}
+
+// cost from a fake Claude Code transcript
+{
+	const tdir = path.join(tmp, 'claude-projects', 'p');
+	fs.mkdirSync(tdir, { recursive: true });
+	const st1 = JSON.parse(relay(['state', 'S-1', 'get', '--json']).out);
+	const at = new Date(Date.parse(st1.created) + 1000).toISOString();
+	const msg = (id, cwd, branch, inp, out) => JSON.stringify({ type: 'assistant', timestamp: at, cwd, gitBranch: branch, message: { id, model: 'claude-sonnet-x', usage: { input_tokens: inp, output_tokens: out, cache_read_input_tokens: 5 } } });
+	fs.writeFileSync(path.join(tdir, 's.jsonl'), [msg('a', wt, 'feature/s-1-add-greeting', 1000, 200), msg('a', wt, 'feature/s-1-add-greeting', 1000, 200), msg('b', '/elsewhere', 'main', 9999, 9999)].join('\n') + '\n');
+	const r = spawnSync('node', [bin, 'cost', 'S-1'], { cwd: repo, encoding: 'utf8', env: { ...env, RELAY_CLAUDE_PROJECTS: path.join(tmp, 'claude-projects') } });
+	check('cost counts the worktree once, skips other projects', /Claude Code 1k tokens \(input 1k, output 200/.test(r.stdout), r.stdout + r.stderr);
+}
+
 // local vcs: no worktrees, works on the main checkout
 const local = path.join(tmp, 'fw');
 fs.mkdirSync(local);
