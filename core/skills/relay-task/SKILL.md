@@ -51,7 +51,7 @@ Work item: **$ARGUMENTS** — an ID or a description of a new item. (If this sho
 
 1. Summarize in ≤ 10 lines: branch, files changed, tests added, gate result, review result (or "not run — available"), open questions.
 2. **Commit — checkpoint `commit: {{checkpoints.commit}}`:** propose the commit message(s): {{git.commit}}. {{#ask.commit}}Ask before committing.{{/ask.commit}}{{^ask.commit}}Commit without asking.{{/ask.commit}}
-{{#vcs.pr}}3. **PR — checkpoint `pr: {{checkpoints.pr}}`:** {{#ask.pr}}ask, then {{/ask.pr}}push the branch and open a {{#vcs.draft}}draft {{/vcs.draft}}PR into `{{git.base}}` as [vcs.md](vcs.md) says. `relay state <id> set pr=<url>`. Update the item as [tracker.md](tracker.md) says.
+{{#vcs.pr}}3. **Before the PR — always ask**, whatever the settings. Offer: open the PR now · look at it in the running app first (visual check) · a code review first · the user checks the code themselves · leave the branch as it is. Do what they choose; anything that changes code → back to the gate. On "open the PR": push the branch and open a {{#vcs.draft}}draft {{/vcs.draft}}PR into `{{git.base}}` as [vcs.md](vcs.md) says, `relay state <id> set pr=<url>`, update the item as [tracker.md](tracker.md) says.
 {{/vcs.pr}}{{^vcs.pr}}3. Local flow: commit on the current branch; push only if the user asks.
 {{/vcs.pr}}4. `relay state <id> advance` (→ `done`), final handoff `Summary`, and tell the user what's next (merge is theirs).
 

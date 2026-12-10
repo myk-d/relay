@@ -50,7 +50,7 @@ It detects build, lint and test commands, writes `.relay/config.json` and genera
 
 - `copyLocal` — local files a new worktree needs (`.env`, `appsettings.Development.json`…): names only, never contents;
 - `worktreeSetup` — commands after creating a worktree, e.g. `npm ci`;
-- `checkpoints` — where to wait for the user: `plan`, `commit`, `pr`; each `ask` (default) or `auto`.
+- `checkpoints` — where to wait for the user: `plan` and `commit`, each `ask` (default) or `auto`. Opening a PR always asks: the user may want a visual check, a review or to read the code first.
 
 After editing the config run `node <relay>/bin/relay.mjs update`.
 

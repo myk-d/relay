@@ -36,7 +36,7 @@ In your agent:
 - **Gate.** `relay gate <id>` checks protected files and runs build, lint and test from the main checkout's config, so a branch can't change what it is judged by. Leaving `verify` needs a passing gate on the exact current code.
 - **Locks.** An agent locks the item while working; another agent asks you before taking over a fresh lock.
 - **Review.** A clean-context reviewer (a subagent in Claude Code, a fresh-eyes pass elsewhere) runs when the change is risky or you ask.
-- **Checkpoints.** Plan, commit and PR wait for your yes by default; set any of them to `auto` in `.relay/config.json`.
+- **Checkpoints.** Plan and commit wait for your yes by default; either can be set to `auto` in `.relay/config.json`. Opening a PR always asks, so you can look at the app, ask for a review or read the code first.
 
 ## CLI
 

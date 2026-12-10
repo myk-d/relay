@@ -49,6 +49,7 @@ check('claude + agents skills and reviewer role', ['.claude/skills/relay-task/SK
 check('no agents dir for .agents target', !fs.existsSync(path.join(repo, '.agents', 'agents')));
 const bad = generated.filter((f) => /\{\{|\[object Object\]|undefined/.test(fs.readFileSync(f, 'utf8')));
 check('every generated file fully rendered', !bad.length, bad.join('\n'));
+check('PR always asks', /Before the PR — always ask/.test(fs.readFileSync(path.join(repo, '.claude/skills/relay-task/SKILL.md'), 'utf8')));
 check('Ukrainian replies in skills', fs.readFileSync(path.join(repo, '.claude/skills/relay-task/SKILL.md'), 'utf8').includes('replies to the user in Ukrainian'));
 check('git status stays clean', sh('git', ['status', '--short']).trim() === '', sh('git', ['status', '--short']));
 fs.writeFileSync(path.join(repo, '.claude/skills/relay-task/SKILL.md'), 'hand edit\n');

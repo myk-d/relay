@@ -118,6 +118,7 @@ function loadConfig(root) {
 	cfg.paths.worktreesAbs = cfg.git.worktrees ? slash(path.resolve(root, expand(cfg.paths.worktrees.replaceAll('{repo}', repo)))) : null;
 	cfg.vcs.pr = cfg.vcs.type !== 'local';
 	cfg.ask = Object.fromEntries(Object.entries(cfg.checkpoints).map(([k, v]) => [k, v !== 'auto']));
+	cfg.ask.pr = true; // opening a PR always waits for the user: they may want a visual check, a review or just to read the code first
 	return cfg;
 }
 const workDir = (root, id) => path.join(root, '.relay', 'work', validId(id));
@@ -509,6 +510,7 @@ function cmdDoctor(args) {
 	console.log(`relay ${VERSION} at ${slash(HOME)}\nproject ${slash(root)}\nagents ${cfg.agents.join(', ')} · tracker ${cfg.tracker.type} · vcs ${cfg.vcs.type} · base ${cfg.git.base} · worktrees ${cfg.git.worktrees ? cfg.paths.worktreesAbs : 'off'}`);
 	console.log(`checks: build ${cfg.checks.build || '—'} · lint ${cfg.checks.lint || '—'} · test ${cfg.checks.test || '—'}`);
 	if (!cfg.checks.build && !cfg.checks.test) console.log('  ⚠ no build or test command: the gate can only check protected files');
+	if (cfg.checkpoints.pr === 'auto') console.log('  ⚠ checkpoints.pr is "auto", but opening a PR always asks the user first');
 	for (const f of ['AGENTS.md', 'CLAUDE.md']) {
 		const p = path.join(root, f);
 		if (!exists(p)) continue;
