@@ -1,0 +1,84 @@
+# Installing Relay — instructions for the agent
+
+> **For the person:** open your coding agent (Claude Code, Codex, Antigravity…) in the project where you want Relay and say:
+> "Install Relay by following https://github.com/myk-d/relay/blob/main/INSTALL.md".
+> The agent checks your tools, asks a few questions and tells you what to do by hand. Never paste tokens into the chat.
+
+You are installing Relay into the user's project. Follow the steps in order, run the commands yourself, and stop only where a step says so. Talk to the user in their language. Finish with the report from step 7.
+
+## Rules
+
+- Never ask the user to paste a token, key or password into the chat, and never print, `cat` or commit one. Token files are created by the user in their own terminal; you only check that a file exists (`test -s <file>`).
+- Never open git-ignored config files of the project (`.env*`, `appsettings*.json`, `local.settings.json`…). Listing their names is fine.
+- Don't install anything system-wide without asking. A missing tool → tell the user what it is for and the install command, then continue with the steps that don't need it.
+- Don't create repositories, push, merge or deploy.
+- `<relay>` below is the absolute path of the Relay clone from step 1; run the CLI as `node <relay>/bin/relay.mjs …`.
+- Windows: same commands in PowerShell; `~` is `%USERPROFILE%`.
+
+## 1. Get Relay
+
+If `~/.relay/relay` (or a path the user names) already holds a clone, `git -C <it> pull`. Otherwise:
+
+```bash
+git clone https://github.com/myk-d/relay ~/.relay/relay
+```
+
+Then check it: `node <relay>/bin/relay.mjs version` and `npm --prefix <relay> test` (must end with `all checks passed`; it writes only to temp folders). Needs git and Node ≥ 18.
+
+## 2. Questions — ask only what you can't detect
+
+Detect first, then ask the rest in one short message:
+
+| Setting | Detect | Ask |
+|---|---|---|
+| agents | which of these the user runs: Claude Code, Codex, Antigravity | "Which agents do you use in this project?" — files are generated for each |
+| code flow | GitHub `origin` → pull requests; no remote → local commits | confirm |
+| base branch | `origin/HEAD` | confirm, e.g. `main` or `development` |
+| tracker | — | "Where do tasks live: GitHub Issues, or markdown files in the repo?" |
+| languages | — | language for replies to them, and for commits/docs |
+| own tools | — | "Do you use your own tracker, work log or other tool that agents should call?" — if yes, note name and purpose; Relay will support them in a later version, so for now tell the user and skip |
+
+## 3. Write the config
+
+```bash
+cd <project>
+node <relay>/bin/relay.mjs init --agents <claude,codex,antigravity> --vcs <github|local> [--repo owner/name] \
+  --base <branch> --tracker <none|github> --replies <language> --content <language>
+```
+
+It detects build, lint and test commands, writes `.relay/config.json` and generates the skills. Then show the user `checks` from the config and fix them with the user if they are wrong or empty (the gate runs exactly these). Ask once about:
+
+- `copyLocal` — local files a new worktree needs (`.env`, `appsettings.Development.json`…): names only, never contents;
+- `worktreeSetup` — commands after creating a worktree, e.g. `npm ci`;
+- `checkpoints` — where to wait for the user: `plan`, `commit`, `pr`; each `ask` (default) or `auto`.
+
+After editing the config run `node <relay>/bin/relay.mjs update`.
+
+## 4. Tools
+
+| Needed for | Check | If missing |
+|---|---|---|
+| GitHub PRs or Issues | `gh auth status` | install GitHub CLI, then the user runs `gh auth login` |
+| everything | `git --version`, `node --version` (≥ 18) | install |
+
+## 5. Check
+
+```bash
+node <relay>/bin/relay.mjs doctor
+```
+
+A warning about AGENTS.md / CLAUDE.md over ~300 lines → suggest moving rarely needed parts into docs and linking them: those files are read on every turn.
+
+## 6. Git
+
+Relay keeps its files out of git through `.git/info/exclude` (unless `git.commitRelayFiles` is true): nothing to commit. Work-item state (`.relay/work/`) is always local.
+
+## 7. Report
+
+A short checklist in the user's language: Relay version and test result; agents and where their files are; tracker, code flow, base branch; checks (build, lint, test); missing tools with install commands; how to start: `relay-task <id or description>` in the agent, and when a limit runs out, `relay-continue <id>` in another agent.
+
+## Updating later
+
+```bash
+git -C <relay> pull && cd <project> && node <relay>/bin/relay.mjs update
+```

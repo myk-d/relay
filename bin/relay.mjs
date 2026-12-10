@@ -1,0 +1,557 @@
+#!/usr/bin/env node
+// relay — generates agent skills for a project and owns the deterministic parts of the workflow:
+// work-item state, phase transitions, the check gate, track signals and worktrees.
+// No dependencies. Node >= 18. Linux, macOS, Windows.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const HOME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BIN = path.join(HOME, 'bin', 'relay.mjs');
+const VERSION = JSON.parse(fs.readFileSync(path.join(HOME, 'package.json'), 'utf8')).version;
+const slash = (p) => p.split(path.sep).join('/');
+
+// Where each agent reads project skills and (if it has them) subagent definitions.
+// Several agents share the open `.agents/skills` location, so they share one target.
+const TARGETS = {
+	claude: { skills: '.claude/skills', roles: '.claude/agents', label: 'Claude Code' },
+	agents: { skills: '.agents/skills', roles: null, label: 'Codex, Antigravity' },
+};
+const AGENT_TARGET = { claude: 'claude', codex: 'agents', antigravity: 'agents' };
+
+const TRACKS = {
+	quick: ['plan', 'build', 'verify', 'ship', 'done'],
+	standard: ['spec', 'plan', 'build', 'verify', 'ship', 'done'],
+	full: ['discover', 'design', 'plan', 'build', 'verify', 'ship', 'done'],
+};
+const STATUSES = ['active', 'waiting', 'blocked', 'done'];
+const LOCK_MINUTES = 30;
+
+// ---------- utils ----------
+const expand = (p) => (p.startsWith('~') ? path.join(os.homedir(), p.slice(1)) : p);
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
+const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const exists = (f) => fs.existsSync(f);
+const write = (f, s) => (fs.mkdirSync(path.dirname(f), { recursive: true }), fs.writeFileSync(f, s));
+const writeJson = (f, o) => write(f, JSON.stringify(o, null, '\t') + '\n');
+class RelayError extends Error {}
+const die = (msg) => { throw new RelayError(msg); };
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+const merge = (a, b) => {
+	if (!isObj(a) || !isObj(b)) return b === undefined ? a : b;
+	const out = { ...a };
+	for (const [k, v] of Object.entries(b)) out[k] = merge(a[k], v);
+	return out;
+};
+const get = (obj, key) => (key === '.' ? (obj && '.' in obj ? obj['.'] : obj) : key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj));
+const truthy = (v) => (Array.isArray(v) ? v.length > 0 : isObj(v) ? Object.keys(v).length > 0 : !!v);
+const fmt = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? `\`${x}\`` : JSON.stringify(x))).join(', ') : v ?? '');
+const now = () => new Date().toISOString();
+const git = (cwd, args, opts = {}) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
+const tryGit = (cwd, args) => { try { return git(cwd, args); } catch { return null; } };
+const validId = (id) => (/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id ?? '') ? id : die(`invalid work item id "${id}" (letters, digits, . _ -)`));
+
+function globToRegex(g) {
+	let re = '';
+	for (let i = 0; i < g.length; i++) {
+		const c = g[i];
+		if (c === '*' && g[i + 1] === '*') { re += g[i + 2] === '/' ? '(?:.*/)?' : '.*'; i += g[i + 2] === '/' ? 2 : 1; }
+		else if (c === '*') re += '[^/]*';
+		else if (c === '?') re += '[^/]';
+		else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+	}
+	return new RegExp(`^${re}$`, 'i');
+}
+const matchesAny = (rel, globs) => globs.some((g) => globToRegex(g).test(rel));
+
+// ---------- template renderer ----------
+// {{a.b}} value · {{#a}}…{{/a}} if set · {{^a}}…{{/a}} if not set · {{#each a}}…{{.}}…{{/each}} loop
+// {{> tracker/name}} partial from adapters/trackers/<tracker.type>/name.md (vcs/ likewise, shared/ from core/shared)
+function render(tpl, ctx, root = ctx, depth = 0) {
+	if (depth > 20) throw new Error('template nesting too deep');
+	tpl = tpl.replace(/\{\{>\s*([\w./-]+)\s*\}\}/g, (_, name) => {
+		const [kind, file] = name.split('/');
+		const dir = kind === 'tracker' ? path.join(HOME, 'adapters', 'trackers', root.tracker.type)
+			: kind === 'vcs' ? path.join(HOME, 'adapters', 'vcs', root.vcs.type)
+			: path.join(HOME, 'core', kind);
+		const f = path.join(dir, `${file}.md`);
+		if (!exists(f)) throw new Error(`partial not found: ${name} (${f})`);
+		return render(fs.readFileSync(f, 'utf8'), ctx, root, depth + 1);
+	});
+	tpl = tpl.replace(/\{\{#each ([\w.]+)\}\}([\s\S]*?)\{\{\/each\}\}/g, (_, key, body) =>
+		(get(ctx, key) ?? get(root, key) ?? [])
+			.map((item) => render(body, isObj(item) ? { ...root, ...item, '.': item } : { ...root, '.': item }, root, depth + 1))
+			.join(''),
+	);
+	tpl = tpl.replace(/\{\{([#^])([\w.]+)\}\}([\s\S]*?)\{\{\/\2\}\}/g, (_, op, key, body) => {
+		const v = get(ctx, key) ?? get(root, key);
+		return (op === '#') === truthy(v) ? render(body, ctx, root, depth + 1) : '';
+	});
+	return tpl.replace(/\{\{([\w.]+)\}\}/g, (m, key) => {
+		const v = get(ctx, key) ?? get(root, key);
+		if (v === undefined) throw new Error(`missing config value: ${key}`);
+		return fmt(v);
+	});
+}
+
+// ---------- project ----------
+function projectRoot(dir) {
+	return tryGit(dir, ['rev-parse', '--show-toplevel']) ?? path.resolve(dir);
+}
+// The main checkout, also when called from inside a worktree: state and config always live there.
+function mainCheckout(dir) {
+	const common = tryGit(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+	if (common && path.basename(common) === '.git') return path.dirname(common);
+	return projectRoot(dir);
+}
+const configFile = (root) => path.join(root, '.relay', 'config.json');
+function loadConfig(root) {
+	const f = configFile(root);
+	if (!exists(f)) die(`no ${f}. Run \`relay init\` in this project (see INSTALL.md).`);
+	const cfg = merge(readJson(path.join(HOME, 'core', 'defaults.json')), readJson(f));
+	const repo = path.basename(root);
+	cfg.relay = { version: VERSION, cmd: `node ${slash(BIN)}` };
+	cfg.repoName = repo;
+	cfg.paths.worktreesAbs = cfg.git.worktrees ? slash(path.resolve(root, expand(cfg.paths.worktrees.replaceAll('{repo}', repo)))) : null;
+	cfg.vcs.pr = cfg.vcs.type !== 'local';
+	cfg.ask = Object.fromEntries(Object.entries(cfg.checkpoints).map(([k, v]) => [k, v !== 'auto']));
+	return cfg;
+}
+const workDir = (root, id) => path.join(root, '.relay', 'work', validId(id));
+const stateFile = (root, id) => path.join(workDir(root, id), 'state.json');
+function loadState(root, id) {
+	const f = stateFile(root, id);
+	if (!exists(f)) die(`no state for "${id}". Start it with \`relay state ${id} init --title "…"\`.`);
+	return readJson(f);
+}
+function saveState(root, st, event, agent) {
+	st.updated = now();
+	if (event) st.history.push({ at: st.updated, agent: agent ?? st.lock?.agent ?? 'cli', event });
+	if (st.history.length > 200) st.history = st.history.slice(-200);
+	writeJson(stateFile(root, st.id), st);
+}
+
+// ---------- generation ----------
+const banner = (s) => s.replace(/^(---\n[\s\S]*?\n---\n)/, `$1<!-- generated by relay ${VERSION} from .relay/config.json; change the config, not this file -->\n`);
+
+function targetsOf(cfg) {
+	const out = new Set();
+	for (const a of cfg.agents) out.add(AGENT_TARGET[a] ?? die(`unknown agent "${a}". Known: ${Object.keys(AGENT_TARGET).join(', ')}`));
+	return [...out];
+}
+
+// Builds the list of files to generate: { rel, content }
+function plan(root) {
+	const cfg = loadConfig(root);
+	const out = [];
+	const skillsDir = path.join(HOME, 'core', 'skills');
+	for (const target of targetsOf(cfg)) {
+		const t = TARGETS[target];
+		const ctx = { ...cfg, target, subagents: !!t.roles, skillsPath: t.skills };
+		for (const skill of fs.readdirSync(skillsDir)) {
+			for (const f of fs.readdirSync(path.join(skillsDir, skill))) {
+				const body = render(fs.readFileSync(path.join(skillsDir, skill, f), 'utf8'), ctx);
+				out.push({ rel: `${t.skills}/${skill}/${f}`, content: f === 'SKILL.md' ? banner(body) : body });
+			}
+			// Shared references every skill links to, rendered next to it so any agent can open them by relative path.
+			for (const shared of ['protocol', 'tracks']) out.push({ rel: `${t.skills}/${skill}/${shared}.md`, content: render(fs.readFileSync(path.join(HOME, 'core', 'shared', `${shared}.md`), 'utf8'), ctx) });
+			out.push({ rel: `${t.skills}/${skill}/tracker.md`, content: render(fs.readFileSync(path.join(HOME, 'adapters', 'trackers', cfg.tracker.type, 'tracker.md'), 'utf8'), ctx) });
+			out.push({ rel: `${t.skills}/${skill}/vcs.md`, content: render(fs.readFileSync(path.join(HOME, 'adapters', 'vcs', cfg.vcs.type, 'vcs.md'), 'utf8'), ctx) });
+		}
+		if (t.roles)
+			for (const f of fs.readdirSync(path.join(HOME, 'core', 'roles'))) {
+				const role = f.replace(/\.md$/, '');
+				const rc = cfg.roles[role] ?? {};
+				const model = (tier) => cfg.models[target]?.[tier] ?? tier;
+				const rctx = { ...ctx, role: { ...rc, model: model(rc.tier ?? 'medium') } };
+				out.push({ rel: `${t.roles}/relay-${role}.md`, content: banner(render(fs.readFileSync(path.join(HOME, 'core', 'roles', f), 'utf8'), rctx)) });
+			}
+	}
+	return { cfg, out };
+}
+
+function cmdUpdate(args) {
+	const root = mainCheckout(args.project ?? process.cwd());
+	const { cfg, out } = plan(root);
+	const mf = path.join(root, '.relay', 'manifest.json');
+	const manifest = exists(mf) ? readJson(mf) : { files: {} };
+	const next = { relay: VERSION, generated: now(), files: {} };
+	let written = 0, kept = 0, same = 0;
+	for (const { rel, content } of out) {
+		const abs = path.join(root, rel);
+		const h = sha(content);
+		next.files[rel] = h;
+		if (exists(abs)) {
+			const cur = sha(fs.readFileSync(abs, 'utf8'));
+			if (cur === h) { same++; continue; }
+			if (manifest.files[rel] !== cur && !args.force) {
+				console.log(`  keep   ${rel}  (changed by hand or not generated by relay; --force overwrites)`);
+				next.files[rel] = manifest.files[rel] ?? cur;
+				kept++;
+				continue;
+			}
+		}
+		if (!args['dry-run']) write(abs, content);
+		console.log(`  write  ${rel}`);
+		written++;
+	}
+	for (const rel of Object.keys(manifest.files)) {
+		if (next.files[rel] || !exists(path.join(root, rel))) continue;
+		if (sha(fs.readFileSync(path.join(root, rel), 'utf8')) === manifest.files[rel] && !args['dry-run']) {
+			fs.rmSync(path.join(root, rel));
+			console.log(`  remove ${rel}`);
+		}
+	}
+	if (!args['dry-run']) {
+		writeJson(mf, next);
+		addExcludes(root, cfg, out.map((o) => o.rel));
+	}
+	console.log(`relay ${VERSION}: ${written} written, ${same} unchanged, ${kept} kept${args['dry-run'] ? ' (dry run)' : ''}`);
+}
+
+// Work-item state is always local. Generated files and the config stay out of git unless git.commitRelayFiles is true.
+function addExcludes(root, cfg, rels) {
+	const common = tryGit(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+	if (!common) return;
+	const f = path.join(common, 'info', 'exclude');
+	const cur = exists(f) ? fs.readFileSync(f, 'utf8') : '';
+	const dirs = new Set(['/.relay/work/', '/.relay/manifest.json']);
+	if (!cfg.git.commitRelayFiles) {
+		dirs.add('/.relay/');
+		for (const r of rels) {
+			const p = r.split('/');
+			dirs.add(p[1] === 'skills' ? `/${p.slice(0, 3).join('/')}/` : `/${r}`);
+		}
+	}
+	const missing = [...dirs].filter((d) => !cur.split(/\r?\n/).includes(d));
+	if (!missing.length) return;
+	write(f, cur + (cur.endsWith('\n') || !cur ? '' : '\n') + '# relay (local, not committed)\n' + missing.join('\n') + '\n');
+}
+
+// ---------- init ----------
+const csv = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : undefined);
+function detectRepo(root) {
+	const url = tryGit(root, ['remote', 'get-url', 'origin']) ?? '';
+	const m = url.match(/github\.com[:/]([^/]+\/[^/.]+?)(\.git)?$/);
+	return m ? m[1] : '';
+}
+function detectChecks(root) {
+	const pj = path.join(root, 'package.json');
+	if (exists(pj)) {
+		const s = readJson(pj).scripts ?? {};
+		const pm = exists(path.join(root, 'pnpm-lock.yaml')) ? 'pnpm' : exists(path.join(root, 'yarn.lock')) ? 'yarn' : 'npm';
+		const runner = (n) => (pm === 'npm' ? (n === 'test' ? 'npm test --silent' : `npm run ${n} --silent`) : `${pm} ${n}`);
+		return { build: s.build ? runner('build') : '', lint: s.lint ? runner('lint') : '', test: s.test && !/no test specified/.test(s.test) ? runner('test') : '' };
+	}
+	if (exists(path.join(root, 'platformio.ini'))) return { build: 'pio run', lint: '', test: '' };
+	if (fs.readdirSync(root).some((f) => /\.(sln|csproj)$/.test(f))) return { build: 'dotnet build --nologo -v q', lint: '', test: 'dotnet test --nologo -v q' };
+	return { build: '', lint: '', test: '' };
+}
+function cmdInit(args) {
+	const root = mainCheckout(args.project ?? process.cwd());
+	const f = configFile(root);
+	if (exists(f) && !args.force) die(`${f} already exists. Edit it and run \`relay update\`, or pass --force to start over.`);
+	const repo = detectRepo(root);
+	const base = args.base ?? tryGit(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])?.replace(/^origin\//, '') ?? tryGit(root, ['branch', '--show-current']) ?? 'main';
+	const vcs = args.vcs ?? (repo ? 'github' : 'local');
+	const cfg = {
+		agents: csv(args.agents) ?? ['claude', 'codex'],
+		language: { replies: args.replies ?? 'English', content: args.content ?? 'English' },
+		tracker: args.tracker === 'github' ? { type: 'github', label: 'GitHub Issues', repo: args.repo ?? repo } : { type: 'none', label: 'stories', dir: 'docs/stories' },
+		vcs: vcs === 'local' ? { type: 'local' } : { type: 'github', repo: args.repo ?? repo, draft: true },
+		git: { base, worktrees: vcs !== 'local' },
+		checks: detectChecks(root),
+	};
+	for (const a of cfg.agents) if (!AGENT_TARGET[a]) die(`unknown agent "${a}". Known: ${Object.keys(AGENT_TARGET).join(', ')}`);
+	if (!['none', 'github'].includes(cfg.tracker.type)) die(`unknown tracker "${args.tracker}" (none | github)`);
+	if (!['github', 'local'].includes(cfg.vcs.type)) die(`unknown vcs "${args.vcs}" (github | local)`);
+	if (cfg.vcs.type === 'github' && !cfg.vcs.repo) die('vcs github needs --repo owner/name (no GitHub origin found)');
+	writeJson(f, cfg);
+	console.log(`wrote ${path.relative(root, f)} — agents ${cfg.agents.join(', ')}, tracker ${cfg.tracker.type}, vcs ${cfg.vcs.type}, base ${base}`);
+	console.log(`checks: build ${cfg.checks.build || '—'} · lint ${cfg.checks.lint || '—'} · test ${cfg.checks.test || '—'}`);
+	cmdUpdate({ project: root });
+}
+
+// ---------- state ----------
+function lockFree(st, agent) {
+	if (!st.lock || st.lock.agent === agent) return true;
+	return Date.now() - Date.parse(st.lock.at) > LOCK_MINUTES * 60e3;
+}
+function cmdState(args) {
+	const root = mainCheckout(process.cwd());
+	const [id, action = 'get', ...rest] = args._;
+	validId(id);
+	const agent = args.agent;
+	if (action === 'init') {
+		if (exists(stateFile(root, id)) && !args.force) die(`"${id}" already has state. Resume it (\`relay state ${id} get\`) or pass --force.`);
+		const cfg = loadConfig(root);
+		const track = args.track ?? 'quick';
+		if (!TRACKS[track]) die(`unknown track "${track}" (quick | standard | full)`);
+		const st = { id, title: args.title ?? '', track, phase: TRACKS[track][0], status: 'active', base: `${cfg.git.remote}/${cfg.git.base}`, branch: null, worktree: null, lock: agent ? { agent, at: now() } : null, gate: null, signals: null, created: now(), updated: null, history: [] };
+		saveState(root, st, 'init', agent);
+		const hf = path.join(workDir(root, id), 'handoff.md');
+		if (!exists(hf)) write(hf, render(fs.readFileSync(path.join(HOME, 'core', 'shared', 'handoff.md'), 'utf8'), { id, title: st.title }));
+		return print(st, args);
+	}
+	const st = loadState(root, id);
+	switch (action) {
+		case 'get':
+			return print(st, args);
+		case 'lock': {
+			if (!agent) die('lock needs --agent <name>');
+			if (!lockFree(st, agent) && !args.take) die(`locked by ${st.lock.agent} since ${st.lock.at} (< ${LOCK_MINUTES} min). Ask the user, then pass --take.`);
+			const prev = st.lock?.agent && st.lock.agent !== agent ? st.lock.agent : null;
+			st.lock = { agent, at: now() };
+			saveState(root, st, prev ? `lock taken over from ${prev}` : 'lock', agent);
+			return console.log(`locked by ${agent}`);
+		}
+		case 'unlock':
+			st.lock = null;
+			saveState(root, st, 'unlock', agent);
+			return console.log('lock free');
+		case 'advance': {
+			const phases = TRACKS[st.track];
+			const i = phases.indexOf(st.phase);
+			const to = rest[0] ?? phases[i + 1];
+			if (to !== phases[i + 1]) die(`can't go from ${st.phase} to ${to} on track ${st.track}; next is ${phases[i + 1] ?? 'nothing'}`);
+			if (st.phase === 'verify') {
+				if (!st.gate?.pass) die('the gate has not passed: run `relay gate ' + id + '` first');
+				const fp = fingerprint(st.worktree ?? root);
+				if (fp !== st.gate.fingerprint) die('the code changed after the last gate run: run `relay gate ' + id + '` again');
+			}
+			st.phase = to;
+			if (to === 'done') { st.status = 'done'; st.lock = null; }
+			saveState(root, st, `phase ${to}`, agent);
+			return console.log(`${id}: ${to}`);
+		}
+		case 'track': {
+			const to = rest[0];
+			if (!TRACKS[to]) die(`unknown track "${to}" (quick | standard | full)`);
+			const building = ['build', 'verify', 'ship', 'done'].includes(st.phase);
+			if (building && !args.force) die(`"${id}" is already in ${st.phase}; changing the track now needs --force`);
+			st.track = to;
+			if (!TRACKS[to].includes(st.phase)) st.phase = TRACKS[to][0];
+			saveState(root, st, `track ${to}`, agent);
+			return console.log(`${id}: track ${to}, phase ${st.phase}`);
+		}
+		case 'status': {
+			const to = rest[0];
+			if (!STATUSES.includes(to)) die(`unknown status "${to}" (${STATUSES.join(' | ')})`);
+			st.status = to;
+			st.waiting = to === 'waiting' || to === 'blocked' ? args.reason ?? '' : null;
+			if (to !== 'active') st.lock = null;
+			saveState(root, st, `status ${to}${st.waiting ? `: ${st.waiting}` : ''}`, agent);
+			return console.log(`${id}: ${to}`);
+		}
+		case 'set': {
+			const allowed = ['title', 'branch', 'worktree', 'base', 'pr'];
+			for (const kv of rest) {
+				const [k, ...v] = kv.split('=');
+				if (!allowed.includes(k)) die(`can't set "${k}" (allowed: ${allowed.join(', ')})`);
+				st[k] = v.join('=');
+			}
+			saveState(root, st, `set ${rest.join(' ')}`, agent);
+			return console.log(`${id}: updated`);
+		}
+		case 'log':
+			saveState(root, st, rest.join(' ').slice(0, 160), agent);
+			return console.log('logged');
+		default:
+			die(`unknown state action "${action}"`);
+	}
+}
+function print(st, args) {
+	if (args.json) return console.log(JSON.stringify(st, null, 2));
+	const lock = st.lock ? `${st.lock.agent} since ${st.lock.at.slice(0, 16).replace('T', ' ')}` : 'free';
+	console.log(`${st.id} — ${st.title}\ntrack ${st.track} · phase ${st.phase} · status ${st.status}${st.waiting ? ` (${st.waiting})` : ''} · lock ${lock}`);
+	if (st.branch || st.worktree) console.log(`branch ${st.branch ?? '—'} · worktree ${st.worktree ?? '—'} · base ${st.base}`);
+	if (st.gate) console.log(`gate ${st.gate.pass ? 'PASS' : 'FAIL'} at ${st.gate.at.slice(0, 16).replace('T', ' ')} — ${st.gate.summary}`);
+	if (st.pr) console.log(`pr ${st.pr}`);
+	for (const h of st.history.slice(-5)) console.log(`  ${h.at.slice(5, 16).replace('T', ' ')} [${h.agent}] ${h.event}`);
+}
+
+// ---------- gate ----------
+// The exact code the gate ran against: HEAD + uncommitted changes + untracked file contents.
+function fingerprint(dir) {
+	const head = tryGit(dir, ['rev-parse', 'HEAD']) ?? 'none';
+	const diff = tryGit(dir, ['diff', 'HEAD']) ?? '';
+	const untracked = (tryGit(dir, ['ls-files', '--others', '--exclude-standard']) ?? '').split('\n').filter(Boolean).sort();
+	const blobs = untracked.map((f) => { try { return f + sha(fs.readFileSync(path.join(dir, f))); } catch { return f; } });
+	return sha([head, diff, ...blobs].join('\n'));
+}
+function changedFiles(dir, base) {
+	const mb = tryGit(dir, ['merge-base', base, 'HEAD']);
+	const committed = mb ? (tryGit(dir, ['diff', '--name-only', mb, 'HEAD']) ?? '') : '';
+	const working = tryGit(dir, ['diff', '--name-only', 'HEAD']) ?? '';
+	const untracked = tryGit(dir, ['ls-files', '--others', '--exclude-standard']) ?? '';
+	return [...new Set([committed, working, untracked].join('\n').split('\n').filter(Boolean))].sort();
+}
+function cmdGate(args) {
+	const root = mainCheckout(process.cwd());
+	const id = validId(args._[0]);
+	// Checks come from the main checkout's config, so a branch can't change what it is judged by.
+	const cfg = loadConfig(root);
+	const st = loadState(root, id);
+	const dir = st.worktree ?? root;
+	if (!exists(dir)) die(`worktree ${dir} does not exist`);
+	const lines = [];
+	let pass = true;
+	const changed = changedFiles(dir, st.base);
+	const touched = changed.filter((f) => matchesAny(f, cfg.protected));
+	if (touched.length) { pass = false; lines.push(`FAIL protected files changed: ${touched.join(', ')}`); }
+	const steps = ['build', 'lint', 'test'].filter((k) => cfg.checks[k]);
+	for (const k of steps) {
+		if (!pass && !args.all) { lines.push(`skip ${k}`); continue; }
+		const t0 = Date.now();
+		const r = spawnSync(cfg.checks[k], { cwd: dir, shell: true, encoding: 'utf8', timeout: cfg.checks.timeoutMinutes * 60e3, maxBuffer: 64 << 20 });
+		const ok = r.status === 0;
+		const secs = Math.round((Date.now() - t0) / 1000);
+		if (ok) lines.push(`ok   ${k} (${secs}s)`);
+		else {
+			pass = false;
+			const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.trim().split('\n');
+			lines.push(`FAIL ${k} (${r.error ? r.error.code ?? r.error.message : `exit ${r.status}`}, ${secs}s) — last ${Math.min(40, out.length)} lines:`, '```', ...out.slice(-40), '```');
+		}
+	}
+	if (!steps.length) lines.push('no checks configured (checks.build / lint / test in .relay/config.json)');
+	const summary = `${pass ? 'PASS' : 'FAIL'} — ${steps.length ? steps.join(', ') : 'no checks'}; ${changed.length} file(s) changed`;
+	const report = `# Gate ${id}\n${summary}\n\n${lines.join('\n')}\n`;
+	write(path.join(workDir(root, id), 'gate.md'), report);
+	st.gate = { pass, summary, at: now(), fingerprint: fingerprint(dir), files: changed.length };
+	saveState(root, st, `gate ${pass ? 'pass' : 'fail'}`, args.agent);
+	console.log(`${summary} — ${slash(path.relative(process.cwd(), path.join(workDir(root, id), 'gate.md')) || 'gate.md')}`);
+	if (!pass) process.exitCode = 1;
+}
+
+// ---------- track signals ----------
+function cmdTrack(args) {
+	const root = mainCheckout(process.cwd());
+	const cfg = loadConfig(root);
+	const id = args._[0];
+	let files = csv(args.files) ?? [];
+	const st = id && exists(stateFile(root, id)) ? loadState(root, id) : null;
+	if (!files.length && st?.worktree && exists(st.worktree)) files = changedFiles(st.worktree, st.base);
+	const text = args['text-file'] ? fs.readFileSync(args['text-file'], 'utf8').toLowerCase() : (args.text ?? '').toLowerCase();
+	const riskyFiles = files.filter((f) => matchesAny(f, cfg.tracks.riskyPaths));
+	const riskyWords = cfg.tracks.riskyWords.filter((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(text));
+	const reasons = [];
+	let track = 'quick';
+	if (files.length > cfg.tracks.quickMaxFiles) { track = 'standard'; reasons.push(`${files.length} files (> ${cfg.tracks.quickMaxFiles})`); }
+	if (riskyFiles.length || riskyWords.length) {
+		track = 'full';
+		if (riskyFiles.length) reasons.push(`risky paths: ${riskyFiles.slice(0, 5).join(', ')}`);
+		if (riskyWords.length) reasons.push(`risky words: ${riskyWords.slice(0, 5).join(', ')}`);
+	}
+	if (!reasons.length) reasons.push(`${files.length} file(s), no risk signals`);
+	const signals = { suggested: track, files: files.length, riskyFiles, riskyWords, at: now() };
+	if (st) { st.signals = signals; saveState(root, st, `signals: ${track}`, args.agent); }
+	console.log(`${track} — ${reasons.join('; ')}`);
+}
+
+// ---------- worktree ----------
+function cmdWorktree(args) {
+	const root = mainCheckout(process.cwd());
+	const cfg = loadConfig(root);
+	const id = validId(args._[0]);
+	const st = loadState(root, id);
+	const slug = (args.slug ?? st.title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'work';
+	const branch = st.branch ?? cfg.git.branch.replaceAll('{id}', id.toLowerCase()).replaceAll('{slug}', slug);
+	if (!cfg.git.worktrees) {
+		st.worktree = slash(root);
+		if (cfg.vcs.type !== 'local' && !tryGit(root, ['rev-parse', '--verify', `refs/heads/${branch}`])) git(root, ['switch', '-c', branch, st.base]);
+		st.branch = cfg.vcs.type === 'local' ? tryGit(root, ['branch', '--show-current']) : branch;
+		saveState(root, st, `work in main checkout on ${st.branch}`, args.agent);
+		return console.log(`main checkout ${st.worktree} on ${st.branch}`);
+	}
+	const wt = path.join(cfg.paths.worktreesAbs, id);
+	tryGit(root, ['fetch', '-q', cfg.git.remote, cfg.git.base]);
+	if (exists(wt)) console.log(`reusing ${slash(wt)}`);
+	else if (tryGit(root, ['rev-parse', '--verify', `refs/heads/${branch}`])) git(root, ['worktree', 'add', wt, branch]);
+	else git(root, ['worktree', 'add', '-b', branch, wt, tryGit(root, ['rev-parse', '--verify', st.base]) ? st.base : 'HEAD']);
+	const copied = copyLocal(root, wt, cfg, args.force);
+	st.worktree = slash(wt);
+	st.branch = tryGit(wt, ['branch', '--show-current']) ?? branch;
+	saveState(root, st, `worktree ${st.branch}, ${copied} local file(s) copied`, args.agent);
+	console.log(`worktree ${st.worktree} on ${st.branch}; ${copied} local file(s) copied${cfg.worktreeSetup.length ? `; then run: ${cfg.worktreeSetup.join(' && ')}` : ''}`);
+}
+// Copies local files git doesn't carry into a worktree (ignored or untracked) that match copyLocal. Never prints contents.
+function copyLocal(main, wt, cfg, force) {
+	if (!cfg.copyLocal.length) return 0;
+	const ls = (extra) => (tryGit(main, ['ls-files', '--others', '--exclude-standard', ...extra]) ?? '').split('\n');
+	const files = [...new Set([...ls(['--ignored']), ...ls([])])].filter((f) => f && !/(^|\/)(node_modules|dist|bin|obj|\.git)\//.test(f) && !f.startsWith('.relay/'));
+	let n = 0;
+	for (const rel of files) {
+		if (!matchesAny(rel, cfg.copyLocal)) continue;
+		const dest = path.join(wt, rel);
+		if (exists(dest) && !force) continue;
+		fs.mkdirSync(path.dirname(dest), { recursive: true });
+		fs.copyFileSync(path.join(main, rel), dest);
+		n++;
+	}
+	return n;
+}
+
+// ---------- list / doctor ----------
+function cmdList() {
+	const root = mainCheckout(process.cwd());
+	const dir = path.join(root, '.relay', 'work');
+	const items = exists(dir) ? fs.readdirSync(dir).filter((d) => exists(path.join(dir, d, 'state.json'))).map((d) => readJson(path.join(dir, d, 'state.json'))) : [];
+	if (!items.length) return console.log('no work items');
+	items.sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''));
+	for (const s of items) console.log(`${s.id.padEnd(14)} ${s.track.padEnd(8)} ${s.phase.padEnd(8)} ${s.status.padEnd(8)} ${(s.lock?.agent ?? '').padEnd(10)} ${s.title}${s.waiting ? ` — WAITING: ${s.waiting}` : ''}`);
+}
+function cmdDoctor(args) {
+	const root = mainCheckout(args.project ?? process.cwd());
+	const { cfg, out } = plan(root);
+	console.log(`relay ${VERSION} at ${slash(HOME)}\nproject ${slash(root)}\nagents ${cfg.agents.join(', ')} · tracker ${cfg.tracker.type} · vcs ${cfg.vcs.type} · base ${cfg.git.base} · worktrees ${cfg.git.worktrees ? cfg.paths.worktreesAbs : 'off'}`);
+	console.log(`checks: build ${cfg.checks.build || '—'} · lint ${cfg.checks.lint || '—'} · test ${cfg.checks.test || '—'}`);
+	if (!cfg.checks.build && !cfg.checks.test) console.log('  ⚠ no build or test command: the gate can only check protected files');
+	for (const f of ['AGENTS.md', 'CLAUDE.md']) {
+		const p = path.join(root, f);
+		if (!exists(p)) continue;
+		const lines = fs.readFileSync(p, 'utf8').split('\n').length;
+		console.log(`${f}: ${lines} lines${lines > 300 ? '  ⚠ read on every turn; over ~300 lines costs tokens all the time' : ''}`);
+	}
+	console.log(`${out.length} generated file(s)`);
+	if (args.verbose) for (const o of out) console.log(`  ${o.rel}`);
+}
+
+// ---------- main ----------
+const VALUE_FLAGS = ['project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug'];
+function parseArgs(argv) {
+	const args = { _: [] };
+	for (let i = 0; i < argv.length; i++) {
+		const a = argv[i];
+		if (a.startsWith('--')) {
+			const eq = a.indexOf('=');
+			const k = eq > 0 ? a.slice(2, eq) : a.slice(2);
+			args[k] = eq > 0 ? a.slice(eq + 1) : VALUE_FLAGS.includes(k) && i + 1 < argv.length ? argv[++i] : true;
+		} else args._.push(a);
+	}
+	return args;
+}
+const HELP = `relay ${VERSION}
+  init [--agents claude,codex,antigravity] [--tracker none|github] [--vcs github|local] [--repo owner/name]
+       [--base main] [--replies <language>] [--content <language>]     write .relay/config.json and generate files
+  update [--force] [--dry-run]                     regenerate skills and roles from .relay/config.json
+  doctor [--verbose]                               resolved config and what is generated
+  list                                             work items in this project
+  state <id> init --title "…" [--track quick|standard|full] --agent <name>
+  state <id> [get|lock|unlock|advance|track <t>|status <s> [--reason "…"]|set k=v|log "…"] [--agent <name>] [--json]
+  track [<id>] [--files a,b] [--text-file f]       suggest a track from cheap signals
+  worktree <id> [--slug words]                     create or reuse the item's worktree and branch, copy local files
+  gate <id> [--all]                                protected files + build, lint, test from the main checkout's config`;
+const COMMANDS = { init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+
+const [cmd, ...rest] = process.argv.slice(2);
+try {
+	if (cmd === 'version' || cmd === '--version') console.log(VERSION);
+	else if (COMMANDS[cmd]) COMMANDS[cmd](parseArgs(rest));
+	else console.log(HELP);
+} catch (e) {
+	console.error(`relay: ${e instanceof RelayError ? e.message : e.stack ?? e.message}`);
+	process.exit(1);
+}

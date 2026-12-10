@@ -1,0 +1,12 @@
+{
+	"name": "@mykola-dzoban/relay",
+	"version": "0.1.0",
+	"description": "Relay: a token-lean agent workflow from idea to PR that any coding agent can pick up where another stopped.",
+	"type": "module",
+	"bin": { "relay": "bin/relay.mjs" },
+	"files": ["bin", "core", "adapters", "targets", "INSTALL.md", "README.md", "LICENSE"],
+	"engines": { "node": ">=18" },
+	"scripts": { "test": "node test/smoke.mjs" },
+	"keywords": ["agents", "claude-code", "codex", "antigravity", "agent-skills", "workflow"],
+	"license": "MIT"
+}

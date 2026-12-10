@@ -1,0 +1,35 @@
+# State and handoff
+
+Every Relay skill follows this. It is how work survives a usage limit: any agent continues from where another stopped.
+
+## Two files per work item
+
+In the main checkout (`git rev-parse --path-format=absolute --git-common-dir`, its parent), local only, never committed:
+
+- `.relay/work/<id>/state.json` — track, phase, status, branch, worktree, lock, gate result. **Only the CLI writes it**: `{{relay.cmd}} state <id> …`. Never edit it by hand; read it with `{{relay.cmd}} state <id> get`.
+- `.relay/work/<id>/handoff.md` — what the next agent needs: summary, context, plan, done, decisions, open questions, next. You write it.
+
+Other files there: `gate.md` (written by `relay gate`), `review-<role>.md` (reviews). Each starts with a one-line verdict or summary: read that line first, the rest only when needed.
+
+## Commands
+
+| When | Command |
+|---|---|
+| start an item | `{{relay.cmd}} state <id> init --title "<title>" --agent <you>` |
+| start or resume work | `{{relay.cmd}} state <id> lock --agent <you>` (refused while another agent's lock is < 30 min old: ask the user, then add `--take`) |
+| a phase is finished | `{{relay.cmd}} state <id> advance --agent <you>` (only to the next phase; leaving `verify` needs a passing gate on the current code) |
+| waiting for the user | `{{relay.cmd}} state <id> status waiting --reason "<question>" --agent <you>` |
+| the user answered | `{{relay.cmd}} state <id> status active --agent <you>` |
+| a milestone worth a line | `{{relay.cmd}} state <id> log "<≤ 120 chars>" --agent <you>` |
+| stopping | `{{relay.cmd}} state <id> unlock --agent <you>` |
+
+`<you>` = your tool: `claude`, `codex`, `antigravity`, `gemini`, `cursor`, `copilot`.
+
+## Checkpoint = update handoff.md
+
+At the end of every phase, after each finished chunk, before every question to the user, right after the user decides. Not after every edit.
+Overwrite `Summary` and `Next`; update other sections only if they changed. Waiting → `Next` starts with `WAITING:` and run the `status waiting` command.
+
+## Keep it cheap
+
+No code, diffs, stack traces or command output in handoff.md: git and the files have them.
