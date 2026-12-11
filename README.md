@@ -4,7 +4,7 @@
 
 Relay gives your coding agents — Claude Code, Codex, Antigravity — one shared way of working on a task: plan, build, verify, ship. The deterministic parts (state, phase transitions, the check gate, worktrees) are a small CLI, so agents spend tokens only where judgement is needed. When one agent hits its usage limit, open another in the same folder and say `relay-continue <id>`.
 
-> Status: early (0.4). Quick, standard and full tracks with nine roles, a project map, per-item cost, autonomous runs, six agents, six trackers plus private ones, a local dashboard.
+> Status: early (0.5). Quick, standard and full tracks with nine roles, a project map, per-item cost, autonomous runs, six agents, six trackers plus private ones, a local dashboard.
 
 ## Install
 
@@ -30,6 +30,9 @@ In your agent:
 | `relay-task new feature: shared shopping lists` | full track: requirements (product, optional challenger) → design (architect, data, ux, security) → stories (lead) → each story as a quick item |
 | `relay-continue 42` | another agent (or a new session) continues from the handoff without redoing work |
 | `relay-run 12 13 14` | small, clear, non-risky items done on their own up to a ready branch; you open the PRs |
+| `relay-product` | writes `docs/product.md`, `architecture.md` and a features index from the project map and ≤ 5 questions |
+| `relay-review shared-lists` | architect, product, ux, qa (and security) review a shipped feature against its docs; you pick which findings become doc updates or new items |
+| `relay-pr-comments 57` | triages reviewers' comments with you, fixes in the item's worktree, gates, replies after your OK |
 | `relay-map` | builds or refreshes the project map that every role reads instead of exploring the code |
 
 ## How it works
