@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import * as usage from './usage.mjs';
 
 const STALE_MIN = 30;
@@ -131,6 +131,36 @@ async function action(req, res, name, hosts) {
 	} else return send(res, 404, 'text/plain', 'unknown action');
 	if (r.status !== 0) return send(res, 400, 'text/plain', (r.stderr || r.stdout).trim().slice(0, 300));
 	send(res, 200, 'application/json', JSON.stringify({ ok: true, out: r.stdout.trim() }));
+}
+
+// Is a Relay dashboard answering on this port? (Not just any server: it must return Relay's state.)
+function probe(port) {
+	return new Promise((resolve) => {
+		const req = http.get({ host: '127.0.0.1', port, path: '/api/state', headers: { host: `localhost:${port}` }, timeout: 4000 }, (res) => {
+			let b = '';
+			res.on('data', (c) => { b += c; });
+			res.on('end', () => { try { const j = JSON.parse(b); resolve(Array.isArray(j.items) && Array.isArray(j.projects)); } catch { resolve(false); } });
+		});
+		req.on('error', () => resolve(false));
+		req.on('timeout', () => { req.destroy(); resolve(false); });
+	});
+}
+function openBrowser(url) {
+	const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+	try { spawn(cmd, args, { stdio: 'ignore', detached: true }).unref(); } catch {}
+}
+
+// For skills, when work on an item starts: one dashboard for all projects. Already running → nothing;
+// not running → start it detached (it outlives the agent's session) and open the browser once.
+export async function ensureDashboard({ port = 4318, open = true } = {}) {
+	const url = `http://localhost:${port}`;
+	if (await probe(port)) return `dashboard: already running → ${url}`;
+	spawn(process.execPath, [BIN, 'dashboard', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+	for (let i = 0; i < 30; i++) {
+		await new Promise((r) => setTimeout(r, 150));
+		if (await probe(port)) { if (open) openBrowser(url); return `dashboard: started → ${url}`; }
+	}
+	return `dashboard: port ${port} is busy or it did not start — skipped`;
 }
 
 export function startDashboard({ port = 4318, open = false }) {

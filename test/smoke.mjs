@@ -11,7 +11,7 @@ const bin = path.join(home, 'bin', 'relay.mjs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-smoke-'));
 const repo = path.join(tmp, 'app');
 fs.mkdirSync(repo);
-const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', RELAY_DIR: path.join(tmp, 'relay-home'), RELAY_INTEGRATIONS: path.join(tmp, 'integrations'), RELAY_CLAUDE_PROJECTS: path.join(tmp, 'claude-projects') };
+const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', RELAY_DIR: path.join(tmp, 'relay-home'), RELAY_INTEGRATIONS: path.join(tmp, 'integrations'), RELAY_CLAUDE_PROJECTS: path.join(tmp, 'claude-projects'), RELAY_NO_DASHBOARD: '1' };
 const sh = (cmd, args, cwd = repo) => execFileSync(cmd, args, { cwd, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
 const relay = (args, cwd = repo) => {
 	const r = spawnSync('node', [bin, ...args], { cwd, encoding: 'utf8', env });
@@ -208,6 +208,14 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	const idir = path.join(tmp, 'integrations');
 	const ienv = { ...env, RELAY_INTEGRATIONS: idir };
 	const run = (a) => { const x = spawnSync('node', [bin, ...a], { cwd: repo, encoding: 'utf8', env: ienv }); return { ok: x.status === 0, out: (x.stdout + x.stderr).trim() }; };
+	{
+		const port = String(47000 + Math.floor(Math.random() * 900));
+		const first = spawnSync('node', [bin, 'dashboard', '--ensure', '--open=false', '--port', port], { cwd: repo, encoding: 'utf8', env });
+		const second = spawnSync('node', [bin, 'dashboard', '--ensure', '--port', port], { cwd: repo, encoding: 'utf8', env });
+		check('dashboard --ensure starts one, then reuses it', /started/.test(first.stdout) && /already running/.test(second.stdout), first.stdout + second.stdout);
+		const pid = spawnSync('sh', ['-c', `ps -eo pid,args | grep "dashboard --port ${port}" | grep -v grep | awk '{print $1}'`], { encoding: 'utf8' }).stdout.trim();
+		if (pid) for (const p of pid.split('\n')) try { process.kill(Number(p)); } catch {}
+	}
 	check('no hooks by default', run(['hooks', 'start', 'S-1']).out === 'none');
 	const src = path.join(tmp, 'mytracker.md');
 	fs.writeFileSync(src, '---\nevents: start, done\n---\n## start\nmark it\n## done\nclose it\n');

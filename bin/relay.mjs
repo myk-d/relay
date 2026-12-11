@@ -684,12 +684,19 @@ function cmdIntegration(args) {
 	addExcludes(root, loadConfig(root), []);
 	console.log(`${action === 'add' ? 'enabled' : 'disabled'} ${name} in this project (.relay/local.json, not committed)`);
 }
-function cmdHooks(args) {
+async function cmdHooks(args) {
 	const root = mainCheckout(process.cwd());
 	const event = args._[0];
 	if (!HOOK_EVENTS.includes(event)) die(`event: ${HOOK_EVENTS.join(' | ')}`);
 	const lf = path.join(root, '.relay', 'local.json');
-	const names = exists(lf) ? readJson(lf).integrations ?? [] : [];
+	const local = exists(lf) ? readJson(lf) : {};
+	const names = local.integrations ?? [];
+	// Work on an item starts here (relay-task, relay-continue, relay-run): make sure the dashboard runs — one for all projects.
+	// Off with "dashboard": false in .relay/local.json or RELAY_NO_DASHBOARD=1.
+	if (event === 'start' && local.dashboard !== false && !process.env.RELAY_NO_DASHBOARD) {
+		const { ensureDashboard } = await import('./dashboard.mjs');
+		console.error(await ensureDashboard({ port: Number(local.dashboardPort ?? 4318) }));
+	}
 	const hits = names.map(readIntegration).filter((x) => x && x.events.includes(event));
 	if (!hits.length) return console.log('none');
 	for (const x of hits) console.log(event === 'tracker' ? `follow ${x.file} for every tracker action` : `follow ${x.file} — section "${event}"${args._[1] ? ` for item ${args._[1]}` : ''}`);
@@ -863,10 +870,11 @@ const HELP = `relay ${VERSION}
   hooks <tracker|start|waiting|pr|done> [<id>]            your private integrations to follow at this event
   integration [list | add <name> [--file f.md] | remove <name>]   enable your own integrations here (never committed)
   migrate [--dry-run] [--notes] [--initials md]     move a project set up with factory to Relay
-  dashboard [--port 4318] [--open]                 local read-only board of all items in your Relay projects
+  dashboard [--port 4318] [--open] [--ensure]      local board of all items in your Relay projects; --ensure starts it in the background only if it isn't running
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
 async function cmdDashboard(args) {
-	const { startDashboard } = await import('./dashboard.mjs');
+	const { startDashboard, ensureDashboard } = await import('./dashboard.mjs');
+	if (args.ensure) return console.log(await ensureDashboard({ port: Number(args.port ?? 4318), open: args.open !== 'false' }));
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
@@ -875,7 +883,7 @@ const COMMANDS = { migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, 
 const [cmd, ...rest] = process.argv.slice(2);
 try {
 	if (cmd === 'version' || cmd === '--version') console.log(VERSION);
-	else if (COMMANDS[cmd]) COMMANDS[cmd](parseArgs(rest));
+	else if (COMMANDS[cmd]) await COMMANDS[cmd](parseArgs(rest));
 	else console.log(HELP);
 } catch (e) {
 	console.error(`relay: ${e instanceof RelayError ? e.message : e.stack ?? e.message}`);

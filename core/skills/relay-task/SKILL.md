@@ -20,7 +20,7 @@ Work item: **$ARGUMENTS** — an ID, an idea or a description. (If this shows a 
 ## 1. Context
 
 1. **ID given** → read the item as [tracker.md](tracker.md) says. **Idea or description** → create the item as [tracker.md](tracker.md) says and use its ID.
-2. `relay state <id> get`. State exists → follow `relay-continue` instead. Otherwise `relay state <id> init --title "<title>" --agent <you>`. Then `relay hooks start <id>`.
+2. `relay state <id> get`. State exists → follow `relay-continue` instead. Otherwise `relay state <id> init --title "<title>" --agent <you>`. Then `relay hooks start <id>` (it also starts the dashboard in the background if it isn't running yet).
 3. **Project map:** `relay map status`. `fresh` → read `.relay/map/overview.md` and the cards of the modules the item touches instead of exploring the code. `stale` or `missing` → tell the user in one line and offer `relay-map` (cheap, small model); meanwhile find the code with `grep`.
 4. Fill `Context` in `.relay/work/<id>/handoff.md`: numbered AC verbatim (or yours, marked as yours), sources read.
 
