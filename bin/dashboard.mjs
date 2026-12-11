@@ -1,5 +1,5 @@
 // relay dashboard — a local, read-only board of Relay work items across projects, with Claude Code tokens.
-// No dependencies. Listens on 127.0.0.1 only and never writes to projects.
+// No dependencies. Listens on 127.0.0.1 only; writes only status changes and answers the user makes on the board.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
