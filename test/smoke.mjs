@@ -216,6 +216,17 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		const pid = spawnSync('sh', ['-c', `ps -eo pid,args | grep "dashboard --port ${port}" | grep -v grep | awk '{print $1}'`], { encoding: 'utf8' }).stdout.trim();
 		if (pid) for (const p of pid.split('\n')) try { process.kill(Number(p)); } catch {}
 	}
+	{
+		// A long live session → hooks start says STOP; a short one → nothing extra.
+		const tdir = path.join(tmp, 'claude-projects', repo.replace(/[^A-Za-z0-9]/g, '-'));
+		fs.mkdirSync(tdir, { recursive: true });
+		const line = (n) => JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { usage: { input_tokens: 10, cache_read_input_tokens: n, output_tokens: 5 } } });
+		fs.writeFileSync(path.join(tdir, 'live.jsonl'), line(400000) + '\n');
+		check('long session → hooks start says STOP', /^STOP: .*400k.*relay-continue S-1/.test(run(['hooks', 'start', 'S-1']).out));
+		fs.writeFileSync(path.join(tdir, 'live.jsonl'), line(20000) + '\n');
+		check('short session → no STOP', !/STOP/.test(run(['hooks', 'start', 'S-1']).out));
+		fs.rmSync(path.join(tdir, 'live.jsonl'));
+	}
 	check('no hooks by default', run(['hooks', 'start', 'S-1']).out === 'none');
 	const src = path.join(tmp, 'mytracker.md');
 	fs.writeFileSync(src, '---\nevents: start, done\n---\n## start\nmark it\n## done\nclose it\n');

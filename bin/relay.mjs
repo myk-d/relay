@@ -697,6 +697,11 @@ async function cmdHooks(args) {
 		const { ensureDashboard } = await import('./dashboard.mjs');
 		console.error(await ensureDashboard({ port: Number(local.dashboardPort ?? 4318) }));
 	}
+	if (event === 'start') {
+		const { liveContext, kfmt } = await import('./usage.mjs');
+		const ctx = liveContext(root), limit = local.contextWarn ?? 150000;
+		if (ctx > limit) console.log(`STOP: this session already carries ${kfmt(ctx)} tokens of context and every step re-reads all of it. Tell the user: run /clear, then relay-continue ${args._[1] ?? '<id>'} — and wait.`);
+	}
 	const hits = names.map(readIntegration).filter((x) => x && x.events.includes(event));
 	if (!hits.length) return console.log('none');
 	for (const x of hits) console.log(event === 'tracker' ? `follow ${x.file} for every tracker action` : `follow ${x.file} — section "${event}"${args._[1] ? ` for item ${args._[1]}` : ''}`);

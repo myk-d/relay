@@ -79,12 +79,41 @@ export function matcher(st, root) {
 	let open = null;
 	for (const h of st.history ?? []) {
 		const t = Date.parse(h.at);
-		if (h.agent === 'claude' && /^(init|lock|status active)/.test(h.event)) open ??= t;
+		// Skills often call the CLI without --agent: a 'cli' event that resumes work reopens the window too.
+		if ((h.agent === 'claude' || h.agent === 'cli') && /^(init|lock|status active)/.test(h.event)) open ??= t;
 		else if (open && (/^(unlock|status (waiting|blocked|done)|phase done|split)/.test(h.event) || (h.agent && h.agent !== 'claude' && h.agent !== 'cli' && /^lock/.test(h.event)))) { windows.push([open, t]); open = null; }
 	}
 	if (open) windows.push([open, Infinity]);
 	const created = Date.parse(st.created) || 0;
 	return (ev) => ev.t >= created && ((wt && under(ev.cwd, wt)) || (ownBranch && ev.branch === ownBranch) || (under(ev.cwd, r) && windows.some(([a, b]) => ev.t >= a && ev.t <= b)));
+}
+
+// Context size of the Claude Code session working in this folder right now (newest transcript touched in the last 10 min).
+// Each step re-reads the whole context, so a long session makes every step of an item expensive.
+export function liveContext(root) {
+	const dir = path.join(transcripts(), norm(root).replace(/[^A-Za-z0-9]/g, '-'));
+	let newest = null;
+	try {
+		for (const f of fs.readdirSync(dir)) {
+			if (!f.endsWith('.jsonl')) continue;
+			const m = fs.statSync(path.join(dir, f)).mtimeMs;
+			if (!newest || m > newest.m) newest = { f: path.join(dir, f), m };
+		}
+	} catch { return 0; }
+	if (!newest || Date.now() - newest.m > 10 * 60e3) return 0;
+	const size = fs.statSync(newest.f).size, len = Math.min(size, 400000);
+	const buf = Buffer.alloc(len);
+	const fd = fs.openSync(newest.f, 'r');
+	try { fs.readSync(fd, buf, 0, len, size - len); } finally { fs.closeSync(fd); }
+	const lines = buf.toString('utf8').split('\n').reverse();
+	for (const l of lines) {
+		if (!l.includes('"usage"')) continue;
+		try {
+			const u = JSON.parse(l).message?.usage;
+			if (u) return (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+		} catch {}
+	}
+	return 0;
 }
 
 export const kfmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${n}`);

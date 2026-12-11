@@ -16,11 +16,12 @@ Work item: **$ARGUMENTS** — an ID, an idea or a description. (If this shows a 
 - The gate's checks come from the main checkout's `.relay/config.json`. Never edit `.relay/` or other protected files ({{protected}}) to make the gate pass.
 {{#each rules}}- {{.}}
 {{/each}}- Read only what the next step needs: summaries and first lines before whole files, `grep` before reading folders. Tests and builds with quiet output; read failures only.
+- No browser or screenshots in this session: each image stays in the context and is re-read on every later step. When the user asks you to look at the app yourself, do it in one subagent (as [running-roles.md](phases/running-roles.md) says) that returns ≤ 8 lines of findings.
 
 ## 1. Context
 
 1. **ID given** → read the item as [tracker.md](tracker.md) says. **Idea or description** → create the item as [tracker.md](tracker.md) says and use its ID.
-2. `relay state <id> get`. State exists → follow `relay-continue` instead. Otherwise `relay state <id> init --title "<title>" --agent <you>`. Then `relay hooks start <id>` (it also starts the dashboard in the background if it isn't running yet).
+2. `relay state <id> get`. State exists → follow `relay-continue` instead. Otherwise `relay state <id> init --title "<title>" --agent <you>`. Then `relay hooks start <id>` (it also starts the dashboard in the background if it isn't running yet). Its output starts with `STOP:` → say that line to the user and wait; nothing else.
 3. **Project map:** `relay map status`. `fresh` → read `.relay/map/overview.md` and the cards of the modules the item touches instead of exploring the code. `stale` or `missing` → tell the user in one line and offer `relay-map` (cheap, small model); meanwhile find the code with `grep`.
 4. Fill `Context` in `.relay/work/<id>/handoff.md`: numbered AC verbatim (or yours, marked as yours), sources read.
 
@@ -64,7 +65,7 @@ Plan in ≤ 15 lines: AC, approach, files, tests to add, risks, open questions �
 2. **Commit — checkpoint `commit: {{checkpoints.commit}}`:** commit message(s): {{git.commit}}. {{#ask.commit}}Ask before committing.{{/ask.commit}}{{^ask.commit}}Commit without asking.{{/ask.commit}}
 {{#vcs.pr}}3. **Before the PR — always ask**, whatever the settings. Offer: open the PR now · look at it in the running app first · a code review first · the user checks the code themselves · leave the branch as it is. Anything that changes code → back to the gate. On "open the PR": push the branch and open a {{#vcs.draft}}draft {{/vcs.draft}}PR into `{{git.base}}` as [vcs.md](vcs.md) says, `relay state <id> set pr=<url>`, update the item as [tracker.md](tracker.md) says, `relay hooks pr <id>`.
 {{/vcs.pr}}{{^vcs.pr}}3. Local flow: commit on the current branch; push only if the user asks.
-{{/vcs.pr}}4. `relay state <id> advance` (→ `done`), `relay hooks done <id>`, final handoff `Summary`, `relay cost <id>` (one line for the user), and what's next (merging is theirs).
+{{/vcs.pr}}4. `relay state <id> advance` (→ `done`), `relay hooks done <id>`. Rewrite the handoff's `Summary` (what shipped, PR) and `Next` ("merge is the user's; nothing else open" or what is left) — the dashboard shows them. `relay cost <id>` (one line for the user), and what's next (merging is theirs). Then suggest `/clear` before the next item: a fresh session is the cheapest start.
 
 ## When the limit runs out
 
