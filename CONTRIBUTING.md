@@ -15,6 +15,8 @@ Thanks for wanting to help. Issues, ideas and pull requests are welcome.
 3. Run the tests: `npm test` (Node.js 20+, no install needed). CI runs them on Node 20, 22 and 24.
 4. Open a pull request to `main`: what changed, why, and — if it touches a skill or an agent card — how you tried it with a real coding agent.
 
+Labels: one `type:` (feature, fix, docs, refactor, test, chore), the `area:` it touches (method, skills, agents, cli, dashboard, adapters), and `tokens`, `breaking` or `security` when they apply. The maintainer adjusts them.
+
 Only the maintainer merges pull requests and pushes to `main`, `development`, `staging` and `production`. Review threads have to be resolved before a merge.
 
 ## Guidelines
