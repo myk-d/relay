@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" width="1000" height="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<title>How Relay works</title>
+<style>
+.bg{fill:#ffffff}.panel{fill:#f6f8fa;stroke:#d0d7de}.card{fill:#ffffff;stroke:#d0d7de}
+.t{fill:#1f2328;font-size:14px;font-weight:600}.s{fill:#59636e;font-size:11.5px}.doc{fill:#0f766e;font-size:11.5px;font-weight:600}
+.h{fill:#1f2328;font-size:16px;font-weight:700}.hs{fill:#59636e;font-size:12px}.lg{fill:#59636e;font-size:11.5px}
+.in{fill:#f0fdfa;stroke:#14b8a6}
+.yes{fill:#fef3c7;stroke:#f59e0b}.yt{fill:#92400e;font-size:11px;font-weight:700}
+.you{fill:#f59e0b;stroke:#d97706}.yt2{fill:#ffffff;font-size:13px;font-weight:700}
+.cmd{fill:#0f766e}.ct{fill:#ffffff;font-size:12.5px;font-weight:700;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.br{stroke:#0f766e;stroke-width:1.6;fill:none}.br2{stroke:#14b8a6;stroke-width:1.4;fill:none;stroke-dasharray:4 3}.panelchip{fill:#f6f8fa}
+.epic{fill:#0f766e;stroke:#0f766e}.et{fill:#ffffff;font-size:15px;font-weight:700}.es{fill:#ccfbf1;font-size:11.5px}
+.story{fill:#ccfbf1;stroke:#14b8a6}.st{fill:#115e59;font-size:12.5px;font-weight:600}
+.task{fill:#ffffff;stroke:#14b8a6}.tt{fill:#1f2328;font-size:12.5px;font-weight:600}
+.gate{fill:#fff8e6;stroke:#f59e0b}.gt{fill:#92400e;font-size:14px;font-weight:700}
+.note{fill:#f0fdfa;stroke:#14b8a6}.nt{fill:#115e59;font-size:14px;font-weight:700;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.ns{fill:#0f766e;font-size:12px}
+.ar{stroke:#8c959f;stroke-width:1.6;fill:none}.ad{stroke:#99f6e4;stroke-width:1.4;fill:none;stroke-dasharray:3 4}.red{stroke:#cf222e;stroke-width:1.6;fill:none}.rt{fill:#cf222e;font-size:11px;font-weight:600}.hd{fill:#8c959f}
+@media (prefers-color-scheme: dark){
+.bg{fill:#0d1117}.panel{fill:#151b23;stroke:#30363d}.card,.task{fill:#0d1117;stroke:#3d444d}
+.t,.h,.tt{fill:#e6edf3}.s,.hs,.lg{fill:#9198a1}.doc{fill:#5eead4}
+.in{fill:#042f2e;stroke:#14b8a6}.task{stroke:#0f766e}
+.yes{fill:#3b2a06;stroke:#d97706}.yt{fill:#fcd34d}
+.story{fill:#063b37;stroke:#14b8a6}.st{fill:#99f6e4}
+.gate{fill:#2e2106;stroke:#d97706}.gt{fill:#fcd34d}
+.note{fill:#042f2e;stroke:#0f766e}.nt{fill:#99f6e4}.ns{fill:#5eead4}.ad{stroke:#115e59}
+.br{stroke:#14b8a6}.panelchip{fill:#151b23}.br2{stroke:#0f766e}.ar{stroke:#6e7681}.hd{fill:#6e7681}.red{stroke:#ff7b72}.rt{fill:#ff7b72}}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="hd"/></marker></defs>
+<rect x="0" y="0" width="1000" height="700" rx="0" class="bg"/>
+<rect x="16" y="16" width="968" height="226" rx="14" class="panel"/>
+<text x="36" y="44" class="h" text-anchor="start">Plan — once per project, then once per feature</text>
+<text x="36" y="63" class="hs" text-anchor="start">Each phase writes a short document that the next one reads instead of the code or the chat.</text>
+<rect x="36" y="84" width="170" height="74" rx="10" class="in"/>
+<text x="121.0" y="109" class="t" text-anchor="middle">0  Map</text>
+<text x="121.0" y="129" class="s" text-anchor="middle">relay-map</text>
+<text x="121.0" y="147" class="doc" text-anchor="middle">.relay/map/</text>
+<path d="M208 121.0 L225 121.0" class="ar" marker-end="url(#a)"/>
+<rect x="228" y="84" width="170" height="74" rx="10" class="in"/>
+<text x="313.0" y="109" class="t" text-anchor="middle">1  Product</text>
+<text x="313.0" y="129" class="s" text-anchor="middle">relay-product</text>
+<text x="313.0" y="147" class="doc" text-anchor="middle">product.md · architecture.md</text>
+<path d="M400 121.0 L417 121.0" class="ar" marker-end="url(#a)"/>
+<rect x="420" y="84" width="170" height="74" rx="10" class="card"/>
+<text x="505.0" y="109" class="t" text-anchor="middle">2  Requirements</text>
+<text x="505.0" y="129" class="s" text-anchor="middle">product · challenger</text>
+<text x="505.0" y="147" class="doc" text-anchor="middle">prd.md</text>
+<path d="M592 121.0 L609 121.0" class="ar" marker-end="url(#a)"/>
+<rect x="612" y="84" width="170" height="74" rx="10" class="card"/>
+<text x="697.0" y="109" class="t" text-anchor="middle">3  Solution</text>
+<text x="697.0" y="129" class="s" text-anchor="middle">architect · ux · data · security</text>
+<text x="697.0" y="147" class="doc" text-anchor="middle">design.md · security.md</text>
+<path d="M784 121.0 L801 121.0" class="ar" marker-end="url(#a)"/>
+<rect x="804" y="84" width="170" height="74" rx="10" class="card"/>
+<text x="889.0" y="109" class="t" text-anchor="middle">4  Breakdown</text>
+<text x="889.0" y="129" class="s" text-anchor="middle">lead</text>
+<text x="889.0" y="147" class="doc" text-anchor="middle">stories + tasks</text>
+<rect x="475.0" y="167" width="60" height="22" rx="11" class="yes"/>
+<text x="505.0" y="182" class="yt" text-anchor="middle">your yes</text>
+<rect x="667.0" y="167" width="60" height="22" rx="11" class="yes"/>
+<text x="697.0" y="182" class="yt" text-anchor="middle">your yes</text>
+<rect x="859.0" y="167" width="60" height="22" rx="11" class="yes"/>
+<text x="889.0" y="182" class="yt" text-anchor="middle">your yes</text>
+<path d="M420 198 L420 206 L974 206 L974 198" class="br"/>
+<rect x="641.0" y="196" width="112" height="22" rx="6" class="cmd"/>
+<text x="697.0" y="211" class="ct" text-anchor="middle">relay-feature</text>
+<path d="M36 198 L36 206 L398 206 L398 198" class="br2"/>
+<rect x="157.0" y="196" width="120" height="22" rx="6" class="panelchip"/>
+<text x="217.0" y="211" class="lg" text-anchor="middle">once per project</text>
+<rect x="16" y="258" width="968" height="150" rx="14" class="panel"/>
+<text x="36" y="286" class="h" text-anchor="start">Work items</text>
+<text x="36" y="305" class="hs" text-anchor="start">epic = the feature · story = what the user gets · task = what one agent does in one session</text>
+<rect x="36" y="322" width="150" height="60" rx="10" class="epic"/>
+<text x="111" y="346" class="et" text-anchor="middle">Epic</text>
+<text x="111" y="366" class="es" text-anchor="middle">the feature</text>
+<rect x="240" y="322" width="210" height="26" rx="8" class="story"/>
+<text x="345" y="340" class="st" text-anchor="middle">Story S-1 · stories/S-1.md</text>
+<rect x="240" y="356" width="210" height="26" rx="8" class="story"/>
+<text x="345" y="374" class="st" text-anchor="middle">Story S-2 · stories/S-2.md</text>
+<path d="M186 352 L236 335" class="ar" marker-end="url(#a)"/>
+<path d="M186 352 L236 369" class="ar" marker-end="url(#a)"/>
+<rect x="510" y="322" width="150" height="26" rx="8" class="task"/>
+<text x="585" y="340" class="tt" text-anchor="middle">Task T-1</text>
+<rect x="670" y="322" width="150" height="26" rx="8" class="task"/>
+<text x="745" y="340" class="tt" text-anchor="middle">Task T-2</text>
+<rect x="510" y="356" width="150" height="26" rx="8" class="task"/>
+<text x="585" y="374" class="tt" text-anchor="middle">Task T-3</text>
+<rect x="670" y="356" width="150" height="26" rx="8" class="task"/>
+<text x="745" y="374" class="tt" text-anchor="middle">Bug B-1</text>
+<path d="M450 335 L506 335" class="ar" marker-end="url(#a)"/>
+<path d="M450 369 L506 369" class="ar" marker-end="url(#a)"/>
+<text x="900" y="333" class="lg" text-anchor="middle">docs + tracker</text>
+<text x="900" y="352" class="lg" text-anchor="middle">tasks: tracker,</text>
+<text x="900" y="371" class="lg" text-anchor="middle">linked to the story</text>
+<rect x="16" y="424" width="968" height="260" rx="14" class="panel"/>
+<text x="36" y="452" class="h" text-anchor="start">Deliver — one task, one session, one PR</text>
+<text x="36" y="471" class="hs" text-anchor="start">relay-task T-1 · any agent · /clear between tasks</text>
+<rect x="36" y="494" width="108" height="64" rx="10" class="card"/>
+<text x="90.0" y="520" class="t" text-anchor="middle">Context</text>
+<text x="90.0" y="538" class="s" text-anchor="middle">task → story →</text>
+<text x="90.0" y="552" class="s" text-anchor="middle">linked sections</text>
+<path d="M146 526.0 L155 526.0" class="ar" marker-end="url(#a)"/>
+<rect x="158" y="494" width="108" height="64" rx="10" class="card"/>
+<text x="212.0" y="520" class="t" text-anchor="middle">Plan</text>
+<text x="212.0" y="538" class="s" text-anchor="middle">≤ 15 lines</text>
+<path d="M268 526.0 L277 526.0" class="ar" marker-end="url(#a)"/>
+<rect x="280" y="494" width="108" height="64" rx="10" class="card"/>
+<text x="334.0" y="520" class="t" text-anchor="middle">Worktree</text>
+<text x="334.0" y="538" class="s" text-anchor="middle">own branch</text>
+<path d="M390 526.0 L399 526.0" class="ar" marker-end="url(#a)"/>
+<rect x="402" y="494" width="108" height="64" rx="10" class="card"/>
+<text x="456.0" y="520" class="t" text-anchor="middle">Tests first</text>
+<text x="456.0" y="538" class="s" text-anchor="middle">fail before</text>
+<text x="456.0" y="552" class="s" text-anchor="middle">the change</text>
+<path d="M512 526.0 L521 526.0" class="ar" marker-end="url(#a)"/>
+<rect x="524" y="494" width="108" height="64" rx="10" class="card"/>
+<text x="578.0" y="531" class="t" text-anchor="middle">Code</text>
+<path d="M634 526.0 L643 526.0" class="ar" marker-end="url(#a)"/>
+<rect x="646" y="494" width="108" height="64" rx="10" class="gate"/>
+<text x="700.0" y="520" class="gt" text-anchor="middle">Gate</text>
+<text x="700.0" y="538" class="s" text-anchor="middle">build · lint · test</text>
+<text x="700.0" y="552" class="s" text-anchor="middle">run by the CLI</text>
+<path d="M756 526.0 L765 526.0" class="ar" marker-end="url(#a)"/>
+<rect x="768" y="494" width="108" height="64" rx="10" class="card"/>
+<text x="822.0" y="531" class="t" text-anchor="middle">Pull request</text>
+<rect x="890" y="494" width="78" height="64" rx="10" class="you"/>
+<text x="929" y="523" class="yt2" text-anchor="middle">you</text>
+<text x="929" y="540" class="yt2" text-anchor="middle">merge</text>
+<path d="M878 526.0 L887 526.0" class="ar" marker-end="url(#a)"/>
+<rect x="182.0" y="565" width="60" height="22" rx="11" class="yes"/>
+<text x="212.0" y="580" class="yt" text-anchor="middle">your yes</text>
+<rect x="792.0" y="565" width="60" height="22" rx="11" class="yes"/>
+<text x="822.0" y="580" class="yt" text-anchor="middle">your yes</text>
+<path d="M700.0 492 C700.0 472 578.0 472 578.0 489" class="red" marker-end="url(#a)"/>
+<text x="639.0" y="476" class="rt" text-anchor="middle">only failing lines</text>
+<rect x="36" y="612" width="928" height="56" rx="10" class="note"/>
+<text x="56" y="636" class="nt" text-anchor="start">.relay/work/&lt;id&gt;/  handoff.md + state.json</text>
+<text x="56" y="655" class="ns" text-anchor="start">every step checkpoints here — relay-continue on any agent · dashboard · relay report → relay-retro</text>
+<path d="M90.0 562 L90.0 608" class="ad"/>
+<path d="M212.0 590 L212.0 608" class="ad"/>
+<path d="M334.0 562 L334.0 608" class="ad"/>
+<path d="M456.0 562 L456.0 608" class="ad"/>
+<path d="M578.0 562 L578.0 608" class="ad"/>
+<path d="M700.0 562 L700.0 608" class="ad"/>
+<path d="M822.0 590 L822.0 608" class="ad"/>
+</svg>

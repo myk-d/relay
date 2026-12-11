@@ -1,18 +1,21 @@
-# Relay
+<p align="center"><img src="docs/img/logo.svg" alt="Relay" width="250"></p>
+
+<p align="center">
+<a href="https://github.com/myk-d/relay/actions/workflows/test.yml"><img src="https://github.com/myk-d/relay/actions/workflows/test.yml/badge.svg" alt="tests"></a>
+<img src="https://img.shields.io/badge/node-%E2%89%A520-0f766e" alt="Node.js 20+">
+<img src="https://img.shields.io/badge/dependencies-0-0f766e" alt="no dependencies">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f59e0b" alt="MIT license"></a>
+</p>
 
 **A token-lean framework for building software with coding agents: a method from product to PR, agents you can talk to, and a delivery loop any agent can pick up where another stopped.**
 
-Relay gives your coding agents — Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Copilot — one method. Five phases (map, product, requirements, solution, breakdown, then delivery) each leave a short document that the next phase reads instead of the code or the chat. Features become epics, epics hold stories, stories become tasks, and an agent works one task per session with its context taken from the task's story and the documents it links. The mechanical parts — state, phase changes, the check gate, worktrees, token accounting — are a small CLI, so agents spend tokens only where judgement is needed.
+Relay gives your coding agents — Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Copilot — one method. Six phases (map, product, requirements, solution, breakdown, delivery) each leave a short document that the next phase reads instead of the code or the chat. Features become epics, epics hold stories, stories become tasks, and an agent works one task per session with its context taken from the task's story and the documents it links. The mechanical parts — state, phase changes, the check gate, worktrees, token accounting — are a small CLI, so agents spend tokens only where judgement is needed.
 
 > Status: early (0.6). Read the method in [docs/method.md](docs/method.md). The method end to end (`relay-feature` for requirements, solution and breakdown; `relay-task`, `relay-continue`, `relay-run` for delivery), talking to agents (`relay-agent`), `relay-help`, the project map, product docs, feature review, PR comments, nine agents, six coding agents, six trackers and a local dashboard work today; packs of agents and workflows are being built.
 
 ## The method in one screen
 
-```
-epic (feature)  ── docs/features/<feature>/prd.md, design.md
-  └─ story      ── docs/features/<feature>/stories/<id>.md  + tracker
-       └─ task / bug ── tracker → relay-task → one PR, one session
-```
+<p align="center"><img src="docs/img/method.svg" alt="How Relay works: plan once per project (map, product) and once per feature (requirements, solution, breakdown with relay-feature, each after your yes); work items are an epic for the feature, stories for what the user gets, tasks for what one agent does; each task is delivered in its own session and PR: context from the task, story and linked sections, plan (your yes), worktree, tests first, code, gate run by the CLI, pull request (your yes), you merge; every step checkpoints into handoff.md and state.json for relay-continue, the dashboard and relay-retro" width="100%"></p>
 
 | Phase | Writes | Command |
 |---|---|---|
