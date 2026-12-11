@@ -273,7 +273,7 @@ function cmdUpdate(args) {
 	if (!args['dry-run']) {
 		writeJson(mf, next);
 		addExcludes(root, cfg, out.map((o) => o.rel));
-		if (cfg.agents.includes('claude')) installContextHook(root, cfg);
+		if (cfg.agents.includes('claude')) { installContextHook(root, cfg); addExcludes(root, cfg, ['.claude/settings.local.json'], true); }
 	}
 	console.log(`relay ${VERSION}: ${written} written, ${same} unchanged, ${kept} kept${args['dry-run'] ? ' (dry run)' : ''}`);
 }
@@ -311,13 +311,14 @@ async function cmdContextCheck() {
 }
 
 // Work-item state is always local. Generated files and the config stay out of git unless git.commitRelayFiles is true.
-function addExcludes(root, cfg, rels) {
+function addExcludes(root, cfg, rels, always = false) {
 	const common = tryGit(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
 	if (!common) return;
 	const f = path.join(common, 'info', 'exclude');
 	const cur = exists(f) ? fs.readFileSync(f, 'utf8') : '';
 	const dirs = new Set(['/.relay/work/', '/.relay/map/', '/.relay/manifest.json', '/.relay/local.json']);
-	if (!cfg.git.commitRelayFiles) {
+	if (always) for (const r of rels) dirs.add(`/${r}`);
+	else if (!cfg.git.commitRelayFiles) {
 		dirs.add('/.relay/');
 		for (const r of rels) {
 			const p = r.split('/');

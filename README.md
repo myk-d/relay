@@ -94,6 +94,10 @@ relay integration [list|add|remove]
 
 `.relay/config.json` overrides `core/defaults.json`: agents, languages, tracker (`none` | `github`), code flow (`github` PRs | `local` commits), base branch and branch pattern, checks, protected paths, local files copied into worktrees, track thresholds and risky patterns, checkpoints, review policy, model tiers (`small` / `medium` / `large`) per agent.
 
+## Contributing and security
+
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Relay runs locally under your control; what that means for your responsibility and how to report a vulnerability is in [SECURITY.md](SECURITY.md).
+
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
