@@ -86,14 +86,14 @@ Inside a phase an agent runs as a subagent that gets file paths, not contents, a
 
 `relay cost <id>` and the dashboard show tokens per item, so each rule can be checked against real work.
 
-## Extending Relay (*planned*)
+## Extending Relay
 
 A project adds its own pieces under `.relay/` without changing the core; `relay update` merges them and generates files for every agent.
 
-- **Agents:** `.relay/roles/<role>.md`, same card format; a card with a core agent's name replaces it for this project.
-- **Tracks:** `tracks` in `.relay/config.json` — which phases and agents a track uses and which signals select it.
-- **Workflows:** `.relay/workflows/<name>.md` becomes the command `relay-<name>` (a release, flashing a device).
-- **Packs:** a folder of agents, tracks and workflows for a niche (web, firmware, mobile), enabled with one line in the config.
+- **Agents:** `.relay/roles/<role>.md`, same card format, optional front matter `description:` and `tier:`; a card with a core agent's name replaces it for this project. In Claude Code it also becomes a subagent.
+- **Tracks:** `tracks` in `.relay/config.json` — thresholds and the risky paths and words that select a track.
+- **Workflows:** `.relay/workflows/<name>.md` (front matter `description:`) becomes the command `relay-<name>` (a release, flashing a device), with the same tracker, code-host and agent references as the core commands.
+- **Packs** (*planned*): a folder of agents and workflows for a niche (web, firmware, mobile), enabled with one line in the config.
 - **Integrations** already work this way: private ones in `~/.relay/integrations`, on the events `start`, `pr` and `done`.
 
 `relay update` warns about an agent card longer than 40 lines, so extensions don't eat the savings.

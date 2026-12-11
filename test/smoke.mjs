@@ -240,6 +240,24 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		fs.writeFileSync(tf, JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 5, cache_read_input_tokens: 9000 } } }) + '\n');
 		check('context hook silent below it', spawnSync('node', [bin, 'context-check'], { cwd: repo, encoding: 'utf8', env, input: JSON.stringify({ transcript_path: tf, cwd: repo }) }).stdout === '');
 	}
+	{
+		fs.mkdirSync(path.join(repo, '.relay/roles'), { recursive: true });
+		fs.mkdirSync(path.join(repo, '.relay/workflows'), { recursive: true });
+		fs.writeFileSync(path.join(repo, '.relay/roles/firmware.md'), '---\ndescription: Checks pin maps and power budgets.\ntier: small\n---\n# Role: firmware\nRead the pin map.\n');
+		fs.writeFileSync(path.join(repo, '.relay/roles/qa.md'), '# Role: qa (project)\nOnly manual steps.\n');
+		fs.writeFileSync(path.join(repo, '.relay/workflows/release.md'), '---\ndescription: Cut a release.\n---\n1. Bump the version.\n');
+		fs.writeFileSync(path.join(repo, '.relay/roles/long.md'), Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n'));
+		const up = run(['update']).out;
+		const rd = (f) => fs.readFileSync(path.join(repo, f), 'utf8');
+		check('project agent added with a subagent', /Read the pin map/.test(rd('.claude/skills/relay-task/roles/firmware.md')) && /Checks pin maps/.test(rd('.claude/agents/relay-firmware.md')));
+		check('project card replaces a core agent', /qa \(project\)/.test(rd('.agents/skills/relay-task/roles/qa.md')));
+		check('project workflow becomes a command', /name: relay-release/.test(rd('.claude/skills/relay-release/SKILL.md')) && /Bump the version/.test(rd('.claude/skills/relay-release/SKILL.md')));
+		check('long agent card warned', /warn .*long\.md: 6\d lines/.test(up), up);
+		fs.rmSync(path.join(repo, '.relay/roles'), { recursive: true });
+		fs.rmSync(path.join(repo, '.relay/workflows'), { recursive: true });
+		run(['update']);
+		check('removed extensions are cleaned up', !fs.existsSync(path.join(repo, '.claude/skills/relay-release/SKILL.md')) && /# Role: qa\n/.test(rd('.agents/skills/relay-task/roles/qa.md')));
+	}
 	check('no hooks by default', run(['hooks', 'start', 'S-1']).out === 'none');
 	const src = path.join(tmp, 'mytracker.md');
 	fs.writeFileSync(src, '---\nevents: start, done\n---\n## start\nmark it\n## done\nclose it\n');

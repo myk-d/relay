@@ -125,6 +125,10 @@ function loadConfig(root) {
 	cfg.ask = Object.fromEntries(Object.entries(cfg.checkpoints).map(([k, v]) => [k, v !== 'auto']));
 	cfg.ask.pr = true; // opening a PR always waits for the user: they may want a visual check, a review or just to read the code first
 	const roleDefs = readJson(path.join(HOME, 'core', 'roles.json'));
+	// Project extensions: .relay/roles/<name>.md (a new agent, or one that replaces a core agent's card) and
+	// .relay/workflows/<name>.md (a new command relay-<name>). Front matter: description, tier.
+	cfg.ext = { roles: readExtensions(root, 'roles'), workflows: readExtensions(root, 'workflows') };
+	for (const r of cfg.ext.roles) roleDefs[r.name] = { tier: r.tier ?? roleDefs[r.name]?.tier ?? 'medium', default: 'on', description: r.description ?? roleDefs[r.name]?.description ?? `Project agent ${r.name}.` };
 	cfg.roleDefs = roleDefs;
 	const names = Object.keys(roleDefs);
 	cfg.roleList = names.map((name, i) => ({ name, mode: cfg.roles[name]?.mode ?? roleDefs[name].default, last: i === names.length - 1 }));
@@ -132,6 +136,17 @@ function loadConfig(root) {
 	cfg.autonomy.tracksText = cfg.autonomy.tracks.join(' or ');
 	return cfg;
 }
+function readExtensions(root, kind) {
+	const dir = path.join(root, '.relay', kind);
+	if (!exists(dir)) return [];
+	return fs.readdirSync(dir).filter((f) => /^[a-z0-9][a-z0-9-]{0,40}\.md$/.test(f)).map((f) => {
+		const text = fs.readFileSync(path.join(dir, f), 'utf8');
+		const fm = text.match(/^---\n([\s\S]*?)\n---\n?/);
+		const meta = Object.fromEntries((fm?.[1] ?? '').split('\n').map((l) => l.match(/^(\w+):\s*(.*)$/)).filter(Boolean).map((m) => [m[1], m[2].trim()]));
+		return { name: f.slice(0, -3), file: f, description: meta.description, tier: meta.tier, body: fm ? text.slice(fm[0].length) : text };
+	});
+}
+const CARD_LINES = 40;
 const workDir = (root, id) => path.join(root, '.relay', 'work', validId(id));
 const stateFile = (root, id) => path.join(workDir(root, id), 'state.json');
 function loadState(root, id) {
@@ -177,6 +192,18 @@ function plan(root) {
 			out.push({ rel: `${t.skills}/${skill}/tracker.md`, content: render(fs.readFileSync(path.join(HOME, 'adapters', 'trackers', cfg.tracker.type, 'tracker.md'), 'utf8'), ctx) });
 			out.push({ rel: `${t.skills}/${skill}/vcs.md`, content: render(fs.readFileSync(path.join(HOME, 'adapters', 'vcs', cfg.vcs.type, 'vcs.md'), 'utf8'), ctx) });
 		}
+		// Project agents: their card sits with the core cards (a same-named one replaces it for this project).
+		for (const r of cfg.ext.roles) out.push({ rel: `${t.skills}/relay-task/roles/${r.name}.md`, content: render(r.body, ctx) });
+		// Project workflows: each becomes a skill relay-<name> with the same shared references as the core skills.
+		for (const w of cfg.ext.workflows) {
+			const skill = `relay-${w.name}`;
+			if (fs.existsSync(path.join(skillsDir, skill))) { console.log(`  skip   workflow ${w.file}: relay-${w.name} is a core command`); continue; }
+			const desc = (w.description ?? `Project workflow ${w.name}.`).replace(/\n/g, ' ');
+			out.push({ rel: `${t.skills}/${skill}/SKILL.md`, content: banner(`---\nname: ${skill}\ndescription: ${desc}\n---\n\n**Language:** replies in ${cfg.language.replies}. **CLI:** \`${cfg.relay.cmd}\`, shortened to \`relay\`. Agents: [roles](../relay-task/roles).\n\n${render(w.body, ctx)}`) });
+			for (const shared of ['protocol', 'tracks']) out.push({ rel: `${t.skills}/${skill}/${shared}.md`, content: render(fs.readFileSync(path.join(HOME, 'core', 'shared', `${shared}.md`), 'utf8'), ctx) });
+			out.push({ rel: `${t.skills}/${skill}/tracker.md`, content: render(fs.readFileSync(path.join(HOME, 'adapters', 'trackers', cfg.tracker.type, 'tracker.md'), 'utf8'), ctx) });
+			out.push({ rel: `${t.skills}/${skill}/vcs.md`, content: render(fs.readFileSync(path.join(HOME, 'adapters', 'vcs', cfg.vcs.type, 'vcs.md'), 'utf8'), ctx) });
+		}
 		if (t.roles) {
 			const tpl = fs.readFileSync(path.join(HOME, 'core', 'shared', 'subagent.md'), 'utf8');
 			for (const { name, mode } of cfg.roleList) {
@@ -188,8 +215,12 @@ function plan(root) {
 			}
 		}
 	}
-	return { cfg, out };
+	// Agent cards stay short so extensions don't eat the savings.
+	for (const o of out) if (/\/relay-task\/roles\/[^/]+\.md$/.test(o.rel) && o.content.split('\n').length > CARD_LINES + 1) console.log(`  warn   ${o.rel}: ${o.content.split('\n').length} lines — agent cards should stay ≤ ${CARD_LINES}`);
+	return { cfg, out: dedupe(out) };
 }
+// A later entry for the same path wins (a project card over a core one).
+const dedupe = (out) => [...new Map(out.map((o) => [o.rel, o])).values()];
 
 // Projects that use Relay on this machine, for the dashboard: ~/.relay/projects.json (outside every repo).
 const relayDir = () => process.env.RELAY_DIR ?? path.join(os.homedir(), '.relay');
@@ -235,6 +266,8 @@ function cmdUpdate(args) {
 		if (sha(fs.readFileSync(path.join(root, rel), 'utf8')) === manifest.files[rel] && !args['dry-run']) {
 			fs.rmSync(path.join(root, rel));
 			console.log(`  remove ${rel}`);
+			// Drop folders left empty (a removed workflow's skill folder).
+			for (let d = path.dirname(path.join(root, rel)); d.startsWith(root + path.sep) && fs.readdirSync(d).length === 0; d = path.dirname(d)) fs.rmdirSync(d);
 		}
 	}
 	if (!args['dry-run']) {
