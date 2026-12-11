@@ -1,10 +1,25 @@
 # Relay
 
-**A token-lean agent workflow from idea to PR that any coding agent can pick up where another stopped.**
+**A token-lean framework for building software with coding agents: a method from product to PR, agents you can talk to, and a delivery loop any agent can pick up where another stopped.**
 
-Relay gives your coding agents — Claude Code, Codex, Antigravity — one shared way of working on a task: plan, build, verify, ship. The deterministic parts (state, phase transitions, the check gate, worktrees) are a small CLI, so agents spend tokens only where judgement is needed. When one agent hits its usage limit, open another in the same folder and say `relay-continue <id>`.
+Relay gives your coding agents — Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Copilot — one method. Five phases (map, product, requirements, solution, breakdown, then delivery) each leave a short document that the next phase reads instead of the code or the chat. Features become epics, epics hold stories, stories become tasks, and an agent works one task per session with its context taken from the task's story and the documents it links. The mechanical parts — state, phase changes, the check gate, worktrees, token accounting — are a small CLI, so agents spend tokens only where judgement is needed.
 
-> Status: early (0.5). Quick, standard and full tracks with nine roles, a project map, per-item cost, autonomous runs, six agents, six trackers plus private ones, a local dashboard.
+> Status: early (0.5). Read the method in [docs/method.md](docs/method.md). Delivery (`relay-task`, `relay-continue`, `relay-run`), the project map, product docs, feature review, PR comments, nine agents, six coding agents, six trackers and a local dashboard work today; `relay-feature`, `relay-agent`, `relay-help` and project extensions are being built.
+
+## The method in one screen
+
+```
+epic (feature)  ── docs/features/<feature>/prd.md, design.md
+  └─ story      ── docs/features/<feature>/stories/<id>.md  + tracker
+       └─ task / bug ── tracker → relay-task → one PR, one session
+```
+
+| Phase | Writes | Command |
+|---|---|---|
+| 0. Map | `.relay/map/` | `relay-map` |
+| 1. Product | `docs/product.md`, `docs/architecture.md` | `relay-product` |
+| 2–4. Requirements, solution, breakdown | `prd.md`, `design.md`, stories and tasks | `relay-feature` (planned; today the full track of `relay-task`) |
+| 5. Delivery | code, tests, PR | `relay-task`, `relay-continue`, `relay-run` |
 
 ## Install
 

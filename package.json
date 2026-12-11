@@ -14,7 +14,8 @@
 		"INSTALL.md",
 		"README.md",
 		"LICENSE",
-		"dashboard"
+		"dashboard",
+		"docs"
 	],
 	"engines": {
 		"node": ">=18"
