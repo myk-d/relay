@@ -785,7 +785,7 @@ function cmdMigrate(args) {
 	const notes = [];
 	const remote = detectRemote(root);
 	const userName = tryGit(root, ['config', 'user.name']) ?? '';
-	// {initials}: the prefix the user's own branches already carry (md/ALM-22-…), else from git user.name.
+	// {initials}: the prefix the user's own branches already carry (e.g. ab/PROJ-12-…), else from git user.name.
 	const prefixes = (tryGit(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']) ?? '').split('\n').map((b) => b.replace(/^[^/]+\/(?=[a-z]{1,4}\/)/, '').match(/^([a-z]{1,4})\/[A-Za-z]+-\d+/)?.[1]).filter(Boolean);
 	const common = Object.entries(prefixes.reduce((a, p) => ((a[p] = (a[p] ?? 0) + 1), a), {})).sort((a, b) => b[1] - a[1])[0]?.[0];
 	const initials = args.initials ?? common ?? ((/^[A-Za-z]{2,4}$/.test(userName) ? userName : userName.split(/[\s_.-]+/).filter(Boolean).map((w) => w[0]).join('')).toLowerCase() || 'me');
