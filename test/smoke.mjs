@@ -125,7 +125,7 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('architect on the large model, product on medium', /model: opus/.test(f('.claude/agents/relay-architect.md')) && /model: sonnet/.test(f('.claude/agents/relay-product.md')));
 	check('inline roles where there are no subagents', /no subagents/.test(f('.agents/skills/relay-task/phases/running-roles.md')) && /launch the `relay-<role>` subagent/.test(f('.claude/skills/relay-task/phases/running-roles.md')));
 	check('role modes listed', /`challenger` \(request\)/.test(f('.claude/skills/relay-task/phases/running-roles.md')));
-	check('product, review and PR-comment skills', ['relay-product', 'relay-review', 'relay-pr-comments'].every((k) => fs.existsSync(path.join(repo, `.claude/skills/${k}/SKILL.md`)) && fs.existsSync(path.join(repo, `.agents/skills/${k}/SKILL.md`))));
+	check('product, review and PR-comment skills', ['relay-product', 'relay-review', 'relay-pr-comments', 'relay-feature', 'relay-agent', 'relay-help'].every((k) => fs.existsSync(path.join(repo, `.claude/skills/${k}/SKILL.md`)) && fs.existsSync(path.join(repo, `.agents/skills/${k}/SKILL.md`))));
 	check('relay-map skill', fs.existsSync(path.join(repo, '.claude/skills/relay-map/SKILL.md')));
 	const c2 = JSON.parse(f('.relay/config.json'));
 	c2.roles = { challenger: { mode: 'off' } };

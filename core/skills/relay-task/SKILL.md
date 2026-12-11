@@ -34,7 +34,7 @@ Choose it as [tracks.md](tracks.md) says. Then:
 |---|---|
 | quick | step 3 |
 | standard | [phases/spec.md](phases/spec.md), then [phases/plan.md](phases/plan.md) |
-| full | [phases/discover.md](phases/discover.md) → [phases/design.md](phases/design.md) → [phases/plan.md](phases/plan.md) |
+| full | a new feature: tell the user in one line and continue as [relay-feature](../relay-feature/SKILL.md) from its phase 2 (this item is the epic); its tasks are then built one per session |
 
 Roles are run as [phases/running-roles.md](phases/running-roles.md) says.
 

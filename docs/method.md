@@ -51,17 +51,17 @@ A new feature goes through all phases; a bug or a small change is only phase 5. 
 | qa | test scenarios, tests, regression | small |
 | challenger | looks for weak points in a decision, on request | large |
 
-Inside a phase an agent runs as a subagent that gets file paths, not contents, and returns a document or at most 15 lines of findings. You can also talk to one directly with `relay-agent <role>` (*planned*): it discusses with you and writes or updates its own document, without starting a task.
+Inside a phase an agent runs as a subagent that gets file paths, not contents, and returns a document or at most 15 lines of findings. You can also talk to one directly with `relay-agent <role>`: it discusses with you and writes or updates its own document, without starting a task.
 
 ## Commands
 
 | Command | Phase | Does |
 |---|---|---|
-| `relay-help` (*planned*) | — | where you are in the method and what to run next |
+| `relay-help` | — | where you are in the method and what to run next |
 | `relay-map` | 0 | builds or refreshes the project map |
 | `relay-product` | 1 | `product.md`, `architecture.md`, features index |
-| `relay-agent <role>` (*planned*) | any | a conversation with one agent; updates its document |
-| `relay-feature <name>` (*planned*) | 2–4 | requirements, solution, stories and tasks for one epic, pausing for your yes after each phase |
+| `relay-agent <role>` | any | a conversation with one agent; updates its document |
+| `relay-feature <name>` | 2–4 | requirements, solution, stories and tasks for one epic, pausing for your yes after each phase |
 | `relay-task <id>` | 5 | one task or bug to a PR |
 | `relay-continue <id>` | 5 | picks up after `/clear`, a usage limit, or in another agent |
 | `relay-run <ids>` | 5 | several small, clear tasks in a row, on its own |

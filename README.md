@@ -4,7 +4,7 @@
 
 Relay gives your coding agents — Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Copilot — one method. Five phases (map, product, requirements, solution, breakdown, then delivery) each leave a short document that the next phase reads instead of the code or the chat. Features become epics, epics hold stories, stories become tasks, and an agent works one task per session with its context taken from the task's story and the documents it links. The mechanical parts — state, phase changes, the check gate, worktrees, token accounting — are a small CLI, so agents spend tokens only where judgement is needed.
 
-> Status: early (0.5). Read the method in [docs/method.md](docs/method.md). Delivery (`relay-task`, `relay-continue`, `relay-run`), the project map, product docs, feature review, PR comments, nine agents, six coding agents, six trackers and a local dashboard work today; `relay-feature`, `relay-agent`, `relay-help` and project extensions are being built.
+> Status: early (0.6). Read the method in [docs/method.md](docs/method.md). The method end to end (`relay-feature` for requirements, solution and breakdown; `relay-task`, `relay-continue`, `relay-run` for delivery), talking to agents (`relay-agent`), `relay-help`, the project map, product docs, feature review, PR comments, nine agents, six coding agents, six trackers and a local dashboard work today; project extensions (own agents, tracks, workflows) are being built.
 
 ## The method in one screen
 
@@ -18,7 +18,7 @@ epic (feature)  ── docs/features/<feature>/prd.md, design.md
 |---|---|---|
 | 0. Map | `.relay/map/` | `relay-map` |
 | 1. Product | `docs/product.md`, `docs/architecture.md` | `relay-product` |
-| 2–4. Requirements, solution, breakdown | `prd.md`, `design.md`, stories and tasks | `relay-feature` (planned; today the full track of `relay-task`) |
+| 2–4. Requirements, solution, breakdown | `prd.md`, `design.md`, stories and tasks | `relay-feature` |
 | 5. Delivery | code, tests, PR | `relay-task`, `relay-continue`, `relay-run` |
 
 ## Install
@@ -42,7 +42,9 @@ In your agent:
 | Say | What happens |
 |---|---|
 | `relay-task 42` or `relay-task add a dark mode toggle` | context → track and plan (waits for your yes) → worktree → tests first → code → gate → review if risky → commit and draft PR (asks first) |
-| `relay-task new feature: shared shopping lists` | full track: requirements (product, optional challenger) → design (architect, data, ux, security) → stories and tasks (lead) → each task as a quick item |
+| `relay-feature shared shopping lists` | requirements (product, optional challenger) → solution (architect, data, ux, security) → stories and tasks (lead), each phase after your yes; then each task with `relay-task` in its own session |
+| `relay-agent architect` | talk to one agent; it reads its inputs and updates its own document after your yes |
+| `relay-help` | where the project is in the method and the one command to run next |
 | `relay-continue 42` | another agent (or a new session) continues from the handoff without redoing work |
 | `relay-run 12 13 14` | small, clear, non-risky items done on their own up to a ready branch; you open the PRs |
 | `relay-product` | writes `docs/product.md`, `architecture.md` and a features index from the project map and ≤ 5 questions |
