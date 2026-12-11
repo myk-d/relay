@@ -42,7 +42,7 @@ In your agent:
 | Say | What happens |
 |---|---|
 | `relay-task 42` or `relay-task add a dark mode toggle` | context → track and plan (waits for your yes) → worktree → tests first → code → gate → review if risky → commit and draft PR (asks first) |
-| `relay-task new feature: shared shopping lists` | full track: requirements (product, optional challenger) → design (architect, data, ux, security) → stories (lead) → each story as a quick item |
+| `relay-task new feature: shared shopping lists` | full track: requirements (product, optional challenger) → design (architect, data, ux, security) → stories and tasks (lead) → each task as a quick item |
 | `relay-continue 42` | another agent (or a new session) continues from the handoff without redoing work |
 | `relay-run 12 13 14` | small, clear, non-risky items done on their own up to a ready branch; you open the PRs |
 | `relay-product` | writes `docs/product.md`, `architecture.md` and a features index from the project map and ≤ 5 questions |
@@ -54,7 +54,7 @@ In your agent:
 
 - **Tracks.** `quick` (≤ 3 files, nothing risky): plan → build → verify → ship. `standard` adds a short spec; `full` adds discover and design. `relay track` suggests one from cheap signals — file count, risky paths and words — and you confirm.
 - **Roles.** product, challenger (on request), architect, data, ux, security (on risk), lead, reviewer, qa. In Claude Code each is a subagent on its model tier; elsewhere the agent plays the role inline from the same instructions. Turn any role off in the config.
-- **Docs.** One folder per feature: `docs/features/<slug>/requirements.md`, `design.md`, `security.md`, each opening with a one-line summary that agents read first. A big feature becomes self-contained stories that carry only the excerpts they need. Docs reach the base branch only through PRs — with the code, or on separate `ba/` and `arch/` branches.
+- **Docs.** One folder per feature: `docs/features/<slug>/prd.md`, `design.md`, `security.md` and `stories/<id>.md`, each opening with a `Summary:` line that agents read first. A big feature becomes stories (what the user gets) and tasks (what an agent does in one session and one PR); a task links its story and the document sections it needs instead of copying them. Docs reach the base branch only through PRs — with the code, or on separate `ba/` and `arch/` branches.
 - **Project map.** `.relay/map/` holds a ≤ 100-line overview and one card per module; `relay map status` tells which modules changed since, so only those are refreshed.
 - **Autonomy.** `relay auto <id>` decides, not the agent: quick or standard track, numbered AC, a gate to run, no risky signals, ≤ 12 files. Never merge, push to base, deploy or open a PR on its own.
 - **Agents and trackers.** Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Copilot. Tasks in markdown, GitHub, GitLab, Jira, Linear or Azure Boards; code through GitHub, GitLab, Azure Repos or local commits.

@@ -1,6 +1,6 @@
 # Role: ux
 
-Input: `requirements.md`, the screens/components the feature touches (find them; read only those), the project's UI library and copy conventions.
+Input: `prd.md`, the screens/components the feature touches (find them; read only those), the project's UI library and copy conventions.
 Output: the `## UX` section of `design.md` (first line: `UX: <n> screens/states — <one line>`).
 
 - flow: numbered steps from entry to done, including cancel and back;

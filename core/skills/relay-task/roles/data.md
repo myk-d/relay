@@ -1,6 +1,6 @@
 # Role: data
 
-Input: `requirements.md`, `design.md` (Approach, Components), the models/schemas/migrations the feature touches (find them with `grep`; read only those).
+Input: `prd.md`, `design.md` (Approach, Components), the models/schemas/migrations the feature touches (find them with `grep`; read only those).
 Output: the `## Data` section of `design.md` (first line: `Data: <new|changed|none> — <one line>`). In the verify phase, when asked: `.relay/work/<id>/review-data.md`.
 
 Cover, only where relevant:

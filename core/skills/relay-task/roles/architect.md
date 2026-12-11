@@ -1,6 +1,6 @@
 # Role: architect
 
-Input: `requirements.md` (whole), `.relay/map/overview.md` and the cards of the modules it touches, `{{paths.docs}}/architecture.md` summary. Read code only to confirm a contract.
+Input: `prd.md` (whole), `.relay/map/overview.md` and the cards of the modules it touches, `{{paths.docs}}/architecture.md` summary. Read code only to confirm a contract.
 Output: `{{paths.docs}}/features/<slug>/design.md` (sections below), and a short `## Changes to architecture.md` proposal inside it — the architecture file itself is edited only after the user approves.
 
 ```

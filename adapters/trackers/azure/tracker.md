@@ -6,6 +6,7 @@ Organization `{{tracker.org}}`, project `{{tracker.project}}`, through the Azure
 |---|---|
 | read an item | `az boards work-item show --id <n> --org {{tracker.org}} --query "{title:fields.\"System.Title\",state:fields.\"System.State\",desc:fields.\"System.Description\",ac:fields.\"Microsoft.VSTS.Common.AcceptanceCriteria\"}"` |
 | create an item | `az boards work-item create --type "User Story" --title "<title>" --description "<story>" --fields "Microsoft.VSTS.Common.AcceptanceCriteria=<numbered AC>" --org {{tracker.org}} --project "{{tracker.project}}"` |
+| create a task under a story | `az boards work-item create --type Task --title "<title>" --description "<task text>" --org {{tracker.org}} --project "{{tracker.project}}"` then `az boards work-item relation add --id <task> --relation-type parent --target-id <story> --org {{tracker.org}}` |
 | start | `az boards work-item update --id <n> --state "{{tracker.states.active}}" --assigned-to "<me>" --org {{tracker.org}}` |
 | waiting for the user | `az boards work-item update --id <n> --discussion "<exact question>" --org {{tracker.org}}` |
 

@@ -9,7 +9,7 @@ Review: **$ARGUMENTS** — a feature slug, a work item, `--all`, optionally `--o
 
 ## 1. Scope
 
-- `<slug>` → `{{paths.docs}}/features/<slug>/`; no docs for it → review from the code and offer to write `requirements.md` afterwards.
+- `<slug>` → `{{paths.docs}}/features/<slug>/`; no docs for it → review from the code and offer to write `prd.md` afterwards.
 - `--all` → `{{paths.docs}}/features/index.md` (missing → suggest `relay-product`). Rank features by drift: commits touching their code since their docs' `Updated:` (`git log --since=<date> --oneline -- <paths>`). Review the top 3; list the rest.
 - Gather once and pass paths, not contents: the docs, the module cards from `.relay/map/`, files changed since the docs' date.
 

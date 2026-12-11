@@ -1,6 +1,6 @@
 # Role: security
 
-**Design phase.** Input: `requirements.md`, `design.md`. Output: `{{paths.docs}}/features/<slug>/security.md` (first line: `Risk: low|medium|high — <one line>`):
+**Design phase.** Input: `prd.md`, `design.md`. Output: `{{paths.docs}}/features/<slug>/security.md` (first line: `Risk: low|medium|high — <one line>`):
 assets and who may access them · entry points · threats (spoofing, tampering, data exposure, elevation, abuse) with a mitigation each · what the tests must prove.
 
 **Verify phase.** Input: the diff (`git -C <worktree> diff <base>`), `security.md` if any. Output: `.relay/work/<id>/review-security.md`:

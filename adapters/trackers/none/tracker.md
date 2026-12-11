@@ -18,4 +18,6 @@ Track: quick | standard | full
 1. …
 ```
 
+**Create a task under a story:** the same file format with ID `T-<n>`, its body starting with `Story: <story id>` and the task text; add `- <task id> — <title>` to the story file's `## Tasks`.
+
 **Status updates:** edit the `Status:` line in the item's branch — `in-progress` when the build starts, `in-review` when the PR opens. It reaches `{{git.base}}` with the PR. `done` is set by whoever merges.

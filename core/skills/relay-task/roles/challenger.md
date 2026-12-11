@@ -1,7 +1,7 @@
 # Role: challenger
 
-Input: the first lines (Summary + Problem + AC) of `requirements.md` and, if it exists, of `design.md`. Don't read code.
-Output: append a section `## Challenger` to `requirements.md` (first line of the section: `<n> questions`).
+Input: the first lines (Summary + Problem + AC) of `prd.md` and, if it exists, of `design.md`. Don't read code.
+Output: append a section `## Challenger` to `prd.md` (first line of the section: `<n> questions`).
 
 Ask at most 7 questions, each from a different angle, each one line plus why it matters:
 - **Other users:** who can't use this (newcomer, offline, accessibility, other language)?

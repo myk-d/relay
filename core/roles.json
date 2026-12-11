@@ -5,7 +5,7 @@
 	"data": { "tier": "medium", "default": "on", "description": "Data structures: creates, optimises and reviews models, schemas, indexes, queries and migrations." },
 	"ux": { "tier": "medium", "default": "on", "description": "Flows, screens, states (empty, loading, error) and UI copy for a feature with a user interface." },
 	"security": { "tier": "large", "default": "signal", "description": "Threat model for risky features and security review of risky changes: auth, data exposure, injection, secrets, dependencies." },
-	"lead": { "tier": "medium", "default": "on", "description": "Splits approved requirements and design into self-contained stories with AC, test scenarios and only the excerpts each story needs." },
+	"lead": { "tier": "medium", "default": "on", "description": "Splits an approved PRD and design into stories (what the user gets) and tasks (one agent, one session, one PR), each linking only the sections it needs." },
 	"reviewer": { "tier": "medium", "default": "on", "description": "Clean-context code review of a work item's changes: AC coverage, bugs, scope, tests, safety." },
 	"qa": { "tier": "medium", "default": "on", "description": "Test scenarios from the AC and a manual or browser checklist; checks a change the way a user would." }
 }
