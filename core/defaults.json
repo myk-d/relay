@@ -1,8 +1,22 @@
 {
-	"agents": ["claude", "codex"],
-	"language": { "replies": "English", "content": "English" },
-	"tracker": { "type": "none", "label": "stories", "dir": "docs/stories" },
-	"vcs": { "type": "github", "repo": "", "draft": true },
+	"agents": [
+		"claude",
+		"codex"
+	],
+	"language": {
+		"replies": "English",
+		"content": "English"
+	},
+	"tracker": {
+		"type": "none",
+		"label": "stories",
+		"dir": "docs/stories"
+	},
+	"vcs": {
+		"type": "github",
+		"repo": "",
+		"draft": true
+	},
 	"git": {
 		"remote": "origin",
 		"base": "main",
@@ -11,30 +25,102 @@
 		"worktrees": true,
 		"commitRelayFiles": false,
 		"docFlow": "with-code",
-		"docBranches": { "product": "ba/{slug}", "architect": "arch/{slug}" }
+		"docBranches": {
+			"product": "ba/{slug}",
+			"architect": "arch/{slug}"
+		}
 	},
-	"paths": { "worktrees": "../{repo}-worktrees", "docs": "docs" },
-	"checks": { "build": "", "lint": "", "test": "", "timeoutMinutes": 15 },
-	"protected": [".relay/**"],
+	"paths": {
+		"worktrees": "../{repo}-worktrees",
+		"docs": "docs"
+	},
+	"checks": {
+		"build": "",
+		"lint": "",
+		"test": "",
+		"timeoutMinutes": 15
+	},
+	"protected": [
+		".relay/**"
+	],
 	"copyLocal": [],
 	"worktreeSetup": [],
 	"tracks": {
 		"quickMaxFiles": 3,
 		"confirm": true,
 		"riskyPaths": [
-			"**/*auth*/**", "**/*auth*", "**/*login*", "**/*session*", "**/*permission*", "**/*secret*", "**/*crypt*",
-			"**/*payment*", "**/*billing*", "**/migrations/**", "**/*migration*", "**/*.rules", "**/*.sql",
-			"**/.env*", "**/Dockerfile", ".github/workflows/**", "**/package.json", "**/*.csproj", "**/requirements*.txt", "**/go.mod", "**/Cargo.toml", "**/platformio.ini", "**/partitions*.csv"
+			"**/*auth*/**",
+			"**/*auth*",
+			"**/*login*",
+			"**/*session*",
+			"**/*permission*",
+			"**/*secret*",
+			"**/*crypt*",
+			"**/*payment*",
+			"**/*billing*",
+			"**/migrations/**",
+			"**/*migration*",
+			"**/*.rules",
+			"**/*.sql",
+			"**/.env*",
+			"**/Dockerfile",
+			".github/workflows/**",
+			"**/package.json",
+			"**/*.csproj",
+			"**/requirements*.txt",
+			"**/go.mod",
+			"**/Cargo.toml",
+			"**/platformio.ini",
+			"**/partitions*.csv"
 		],
-		"riskyWords": ["auth", "login", "password", "token", "secret", "permission", "role", "payment", "billing", "migration", "schema", "encrypt", "personal data", "gdpr", "delete account", "dependency", "upgrade"]
+		"riskyWords": [
+			"auth",
+			"login",
+			"password",
+			"token",
+			"secret",
+			"permission",
+			"role",
+			"payment",
+			"billing",
+			"migration",
+			"schema",
+			"encrypt",
+			"personal data",
+			"gdpr",
+			"delete account",
+			"dependency",
+			"upgrade"
+		]
 	},
-	"checkpoints": { "discover": "ask", "design": "ask", "spec": "ask", "plan": "ask", "commit": "ask" },
+	"checkpoints": {
+		"discover": "ask",
+		"design": "ask",
+		"spec": "ask",
+		"plan": "ask",
+		"commit": "ask"
+	},
 	"fixAttempts": 2,
 	"rules": [],
-	"autonomy": { "enabled": true, "tracks": ["quick", "standard"], "maxFiles": 12, "maxItems": 3 },
-	"review": { "code": "risky" },
-	"models": {
-		"claude": { "small": "haiku", "medium": "sonnet", "large": "opus" }
+	"autonomy": {
+		"enabled": true,
+		"tracks": [
+			"quick",
+			"standard"
+		],
+		"maxFiles": 12,
+		"maxItems": 3
 	},
-	"roles": {}
+	"review": {
+		"code": "risky"
+	},
+	"models": {
+		"claude": {
+			"small": "haiku",
+			"medium": "sonnet",
+			"large": "opus"
+		}
+	},
+	"roles": {},
+	"contextWarn": 150000
 }

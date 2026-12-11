@@ -227,6 +227,19 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		check('short session → no STOP', !/STOP/.test(run(['hooks', 'start', 'S-1']).out));
 		fs.rmSync(path.join(tdir, 'live.jsonl'));
 	}
+	{
+		const sf = path.join(repo, '.claude/settings.local.json');
+		const hook = fs.existsSync(sf) && JSON.parse(fs.readFileSync(sf, 'utf8')).hooks?.UserPromptSubmit?.[0]?.hooks?.[0]?.command;
+		check('context hook installed for Claude Code', /relay\.mjs" context-check$/.test(hook ?? ''), String(hook));
+		run(['update']);
+		check('context hook not duplicated', JSON.parse(fs.readFileSync(sf, 'utf8')).hooks.UserPromptSubmit.length === 1);
+		const tf = path.join(tmp, 't.jsonl');
+		fs.writeFileSync(tf, JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 5, cache_read_input_tokens: 300000 } } }) + '\n');
+		const big = spawnSync('node', [bin, 'context-check'], { cwd: repo, encoding: 'utf8', env, input: JSON.stringify({ transcript_path: tf, cwd: repo }) });
+		check('context hook warns the user past the limit', /"systemMessage":"Relay: this session carries 300k/.test(big.stdout), big.stdout + big.stderr);
+		fs.writeFileSync(tf, JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 5, cache_read_input_tokens: 9000 } } }) + '\n');
+		check('context hook silent below it', spawnSync('node', [bin, 'context-check'], { cwd: repo, encoding: 'utf8', env, input: JSON.stringify({ transcript_path: tf, cwd: repo }) }).stdout === '');
+	}
 	check('no hooks by default', run(['hooks', 'start', 'S-1']).out === 'none');
 	const src = path.join(tmp, 'mytracker.md');
 	fs.writeFileSync(src, '---\nevents: start, done\n---\n## start\nmark it\n## done\nclose it\n');

@@ -240,8 +240,41 @@ function cmdUpdate(args) {
 	if (!args['dry-run']) {
 		writeJson(mf, next);
 		addExcludes(root, cfg, out.map((o) => o.rel));
+		if (cfg.agents.includes('claude')) installContextHook(root, cfg);
 	}
 	console.log(`relay ${VERSION}: ${written} written, ${same} unchanged, ${kept} kept${args['dry-run'] ? ' (dry run)' : ''}`);
+}
+
+// Claude Code hook in .claude/settings.local.json (per machine, never committed): on every prompt it warns the user
+// when the session's context has grown past contextWarn — the biggest token cost we measured. Off: "contextWarn": 0.
+function installContextHook(root, cfg) {
+	const f = path.join(root, '.claude', 'settings.local.json');
+	let st = {};
+	try { st = exists(f) ? readJson(f) : {}; } catch { return console.log(`  skip   .claude/settings.local.json is not valid JSON — context hook not installed`); }
+	const list = ((st.hooks ??= {}).UserPromptSubmit ??= []);
+	const mine = (e) => (e.hooks ?? []).some((h) => /relay\.mjs"? context-check/.test(h.command ?? ''));
+	const want = cfg.contextWarn !== 0;
+	const has = list.some(mine);
+	if (want === has) return;
+	if (want) list.push({ hooks: [{ type: 'command', command: `node "${slash(BIN)}" context-check`, timeout: 5 }] });
+	else st.hooks.UserPromptSubmit = list.filter((e) => !mine(e));
+	write(f, JSON.stringify(st, null, '\t') + '\n');
+	console.log(`  ${want ? 'add' : 'remove'}    context-size hook in .claude/settings.local.json`);
+}
+
+// Hook command (UserPromptSubmit): reads the hook's JSON on stdin, measures the session's context from its transcript
+// and, past the limit, shows the user a warning. Never blocks the prompt and adds nothing to the model's context.
+async function cmdContextCheck() {
+	let input = '';
+	for await (const c of process.stdin) input += c;
+	let j = {};
+	try { j = JSON.parse(input || '{}'); } catch { return; }
+	const { transcriptContext, kfmt } = await import('./usage.mjs');
+	let limit = 150000;
+	try { const lf = path.join(mainCheckout(j.cwd ?? process.cwd()), '.relay', 'local.json'); if (exists(lf)) limit = readJson(lf).contextWarn ?? limit; } catch {}
+	if (!limit || !j.transcript_path) return;
+	const ctx = transcriptContext(j.transcript_path);
+	if (ctx > limit) console.log(JSON.stringify({ systemMessage: `Relay: this session carries ${kfmt(ctx)} tokens of context; every reply re-reads all of it. Cheaper: /clear, then relay-continue <id> for the item you're on.` }));
 }
 
 // Work-item state is always local. Generated files and the config stay out of git unless git.commitRelayFiles is true.
@@ -883,7 +916,7 @@ async function cmdDashboard(args) {
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
-const COMMANDS = { migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

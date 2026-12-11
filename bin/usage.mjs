@@ -101,9 +101,16 @@ export function liveContext(root) {
 		}
 	} catch { return 0; }
 	if (!newest || Date.now() - newest.m > 10 * 60e3) return 0;
-	const size = fs.statSync(newest.f).size, len = Math.min(size, 400000);
+	return transcriptContext(newest.f);
+}
+
+// Context of the last model call in a transcript (reads only the file's tail).
+export function transcriptContext(file) {
+	let size;
+	try { size = fs.statSync(file).size; } catch { return 0; }
+	const len = Math.min(size, 400000);
 	const buf = Buffer.alloc(len);
-	const fd = fs.openSync(newest.f, 'r');
+	const fd = fs.openSync(file, 'r');
 	try { fs.readSync(fd, buf, 0, len, size - len); } finally { fs.closeSync(fd); }
 	const lines = buf.toString('utf8').split('\n').reverse();
 	for (const l of lines) {
