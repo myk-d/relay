@@ -67,7 +67,7 @@ Inside a phase an agent runs as a subagent that gets file paths, not contents, a
 | `relay-run <ids>` | 5 | several small, clear tasks in a row, on its own |
 | `relay-review <feature>` | after 5 | checks a feature against its documents |
 | `relay-pr-comments <pr>` | after 5 | works through reviewers' comments |
-| `relay-retro` (*planned*) | after an epic | what went wrong; updates rules and agent cards |
+| `relay-retro` | after an epic | computed facts per task (`relay report`), what went wrong, changes to rules and agent cards after your yes |
 
 ## Where the tokens go, and what Relay does about it
 

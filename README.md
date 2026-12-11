@@ -50,6 +50,7 @@ In your agent:
 | `relay-product` | writes `docs/product.md`, `architecture.md` and a features index from the project map and ≤ 5 questions |
 | `relay-review shared-lists` | architect, product, ux, qa (and security) review a shipped feature against its docs; you pick which findings become doc updates or new items |
 | `relay-pr-comments 57` | triages reviewers' comments with you, fixes in the item's worktree, gates, replies after your OK |
+| `relay-retro shared-lists` | after an epic: time, gate failures, waits and tokens per task from `relay report`, findings, and rule or agent-card changes you approve |
 | `relay-map` | builds or refreshes the project map that every role reads instead of exploring the code |
 
 ## How it works
@@ -81,6 +82,7 @@ relay worktree <id> [--slug words]
 relay gate <id>
 relay map [status|stamp]
 relay cost <id>
+relay report [--feature slug]
 relay dashboard [--open]
 relay migrate [--dry-run] [--notes]
 relay auto <id>

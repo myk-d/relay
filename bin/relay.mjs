@@ -683,6 +683,40 @@ function cmdCost(args) {
 	if (args.save) { st.cost = { input: total.input, output: total.output, cacheRead: total.cacheRead, at: now() }; saveState(root, st, `cost ${k(total.input + total.output)}`, args.agent); }
 }
 
+// ---------- report ----------
+// Facts for a retro, computed rather than read by the model: per item its track, time from start to done,
+// gate failures, waits for the user, takeovers by other agents, and Claude Code tokens. --feature limits it to one epic.
+function cmdReport(args) {
+	const root = mainCheckout(process.cwd());
+	const dir = path.join(root, '.relay', 'work');
+	let items = exists(dir) ? fs.readdirSync(dir).filter((d) => exists(path.join(dir, d, 'state.json'))).map((d) => readJson(path.join(dir, d, 'state.json'))) : [];
+	if (args.feature) items = items.filter((s) => s.feature === args.feature || s.id === args.feature);
+	if (args.since) items = items.filter((s) => (s.created ?? '') >= args.since);
+	if (!items.length) return console.log('no items');
+	items.sort((a, b) => (a.created ?? '').localeCompare(b.created ?? ''));
+	const k = usage.kfmt;
+	const events = usage.readUsage(Math.min(...items.map((s) => Date.parse(s.created) || Date.now())));
+	const hours = (a, b) => (a && b ? `${((Date.parse(b) - Date.parse(a)) / 36e5).toFixed(1)}h` : '—');
+	const rows = items.map((s) => {
+		const h = s.history ?? [];
+		const done = h.find((x) => /^phase done|^status done|^split/.test(x.event))?.at;
+		const u = events.filter(usage.matcher(s, root)).reduce(usage.add, usage.zero());
+		return {
+			id: s.id, track: s.track, status: s.status, time: hours(s.created, done ?? (s.status === 'done' ? s.updated : null)),
+			gateFails: h.filter((x) => /^gate fail/.test(x.event)).length,
+			waits: h.filter((x) => /^status (waiting|blocked)/.test(x.event)).length,
+			agents: [...new Set(h.map((x) => x.agent).filter((a) => a && !['cli', 'user'].includes(a)))].join('+') || '—',
+			io: u.input + u.output, cache: u.cacheRead, title: s.title,
+		};
+	});
+	if (args.json) return console.log(JSON.stringify(rows, null, 2));
+	console.log('id             track    status   time    gate✗ waits agents          tokens  cache   title');
+	for (const r of rows) console.log(`${r.id.padEnd(14)} ${r.track.padEnd(8)} ${r.status.padEnd(8)} ${r.time.padEnd(7)} ${String(r.gateFails).padEnd(5)} ${String(r.waits).padEnd(5)} ${r.agents.padEnd(15)} ${k(r.io).padEnd(7)} ${k(r.cache).padEnd(7)} ${r.title}`);
+	const sum = (f) => rows.reduce((a, r) => a + r[f], 0);
+	const top = [...rows].sort((a, b) => b.cache - a.cache)[0];
+	console.log(`${rows.length} item(s) · gate failures ${sum('gateFails')} · waits ${sum('waits')} · tokens ${k(sum('io'))} · cache reads ${k(sum('cache'))}${top?.cache ? ` · most context: ${top.id}` : ''}`);
+}
+
 // ---------- autonomy ----------
 // Can this item run without stopping at plan and commit? Deterministic: the agent asks, the CLI answers.
 function cmdAuto(args) {
@@ -942,6 +976,7 @@ const HELP = `relay ${VERSION}
   integration [list | add <name> [--file f.md] | remove <name>]   enable your own integrations here (never committed)
   migrate [--dry-run] [--notes] [--initials md]     move a project set up with factory to Relay
   dashboard [--port 4318] [--open] [--ensure]      local board of all items in your Relay projects; --ensure starts it in the background only if it isn't running
+  report [--feature slug] [--since YYYY-MM-DD] [--json]   per item: time, gate failures, waits, agents, tokens — facts for relay-retro
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
 async function cmdDashboard(args) {
 	const { startDashboard, ensureDashboard } = await import('./dashboard.mjs');
@@ -949,7 +984,7 @@ async function cmdDashboard(args) {
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
-const COMMANDS = { 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {
