@@ -41,15 +41,15 @@ A new feature goes through all phases; a bug or a small change is only phase 5. 
 
 | Agent | Does | Default tier |
 |---|---|---|
-| product | product, feature requirements, AC | large |
-| architect | architecture, decisions, risks | large |
-| ux | flows, states, screens | medium |
-| data | data models, migrations | medium |
-| security | threats, access, secrets | medium |
-| lead | epics → stories → tasks, order, estimates | medium |
-| reviewer | code review against the task, story and rules | medium |
-| qa | test scenarios, tests, regression | small |
-| challenger | looks for weak points in a decision, on request | large |
+| product | feature requirements, acceptance criteria, success signal | medium |
+| challenger | looks for weak points in an idea or a decision, on request | medium |
+| architect | design, contracts, risks, changes to the architecture | large |
+| ux | flows, states, screens, UI copy | medium |
+| data | data models, queries, migrations | medium |
+| security | threats, access, secrets — when the change is risky | large |
+| lead | epics → stories → tasks, order, sizes | medium |
+| reviewer | clean-context code review against the task, story and rules | medium |
+| qa | test scenarios, manual checklist, user-level check | medium |
 
 Inside a phase an agent runs as a subagent that gets file paths, not contents, and returns a document or at most 15 lines of findings. You can also talk to one directly with `relay-agent <role>`: it discusses with you and writes or updates its own document, without starting a task.
 

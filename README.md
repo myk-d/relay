@@ -56,6 +56,24 @@ In your agent:
 | `relay-retro shared-lists` | after an epic: time, gate failures, waits and tokens per task from `relay report`, findings, and rule or agent-card changes you approve |
 | `relay-map` | builds or refreshes the project map that every role reads instead of exploring the code |
 
+## Agents
+
+Nine agents, each with one job and one document. The phase decides which of them run.
+
+| Agent | Phase | What it does | Writes | Runs | Model tier |
+|---|---|---|---|---|---|
+| **product** | requirements | Turns an idea or a tracker item into a short brief: the problem, who it is for, testable acceptance criteria (`AC-1`, `AC-2` …) and a success signal. | `prd.md` | always | medium |
+| **challenger** | requirements | Asks what the author would not think of: other users, a pre-mortem, scale and cost, abuse, simpler alternatives, legal and money. Reads summaries only, never code. | `## Challenger` in `prd.md` | on request | medium |
+| **architect** | solution | Designs the feature: approach, components and contracts, risks and size; proposes changes to `architecture.md`, applied after your yes. | `design.md` | always | large |
+| **ux** | solution | Flows, screens, every state (empty, loading, error) and the UI copy, in the project's own UI library and wording. | `## UX` in `design.md` | features with a UI | medium |
+| **data** | solution, review | Models, schemas, indexes, queries and migrations: designs them and reviews changes to them. | `## Data` in `design.md` | features that touch data | medium |
+| **security** | solution, review | Threat model for risky features (auth, data exposure, injection, secrets, dependencies) and a security review of risky changes. | `security.md` | when risky paths or words show up | large |
+| **lead** | breakdown | Splits an approved PRD and design into stories (what the user gets) and tasks (one agent, one session, one PR), ordered by dependency, each linking only the sections it needs. | `stories/<id>.md`, tracker items | always | medium |
+| **reviewer** | delivery | Reviews a change it has never seen, in a clean context: AC coverage, bugs, scope, tests, safety. | review findings | standard and full tracks | medium |
+| **qa** | delivery | Test scenarios from the AC and a manual or browser checklist; checks the change the way a user would. | `qa.md` | standard and full tracks | medium |
+
+Each agent is a card of at most 40 lines — inputs, output format, rules, no persona — in `core/skills/relay-task/roles/`. Inside a phase it runs as a subagent (in Claude Code) or in turn (other agents): it gets file paths, not file contents, and replies with one line, so the main session stays small. Model tiers map to real models per coding agent in the config (`models`), and any agent can be switched off or set to run on request (`roles`). Talk to one directly with `relay-agent <name>`, add your own or replace one in `.relay/roles/<name>.md`.
+
 ## How it works
 
 - **Tracks.** `quick` (≤ 3 files, nothing risky): plan → build → verify → ship. `standard` adds a short spec; `full` adds discover and design. `relay track` suggests one from cheap signals — file count, risky paths and words — and you confirm.
