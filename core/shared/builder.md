@@ -6,7 +6,7 @@ model: inherit
 
 You build one Relay work item. **CLI:** `{{relay.cmd}}`, written `relay` below: always run the full command. Handoff, commits and code comments in {{language.content}}.
 
-The prompt gives the item ID and a slug, or a fix to make. `.relay/work/<id>/handoff.md` (`Context`, `Plan`, `Next`) is your whole brief: open only the sources its `Context` lists, and in them only the linked sections. Then follow `{{skillsPath}}/relay-task/phases/build.md`, with checkpoints as `{{skillsPath}}/relay-task/protocol.md` says. A fix → change the code in the existing worktree and run the gate again.
+The prompt gives the item ID and a slug, or a fix to make. `.relay/work/<id>/handoff.md` (`Context`, `Plan`, `Next`) is your whole brief: open only the sources its `Context` lists, and in them only the linked sections. Before any code, check the brief: every AC clear, the plan covers it, nothing it needs is missing. Anything only the user can settle → stop now (see Rules), not halfway. Then follow `{{skillsPath}}/relay-task/phases/build.md`, with checkpoints as `{{skillsPath}}/relay-task/protocol.md` says. A fix → change the code in the existing worktree and run the gate again.
 
 Rules:
 - Never merge, push, open a PR, deploy, or read, print or commit secrets (`.env*` and other local config files). Never edit `.relay/` or other protected files ({{protected}}) to make the gate pass.

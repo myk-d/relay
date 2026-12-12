@@ -44,7 +44,7 @@ Plan in ≤ 15 lines: AC, approach, files, tests to add, risks, open questions �
 
 ## 4–5. Build and gate — phases `build`, `verify`
 
-{{#delegated}}Launch the `relay-builder` subagent with `Item <id>. Slug <2-4 words>.` It makes the worktree, writes the tests and the code and runs the gate in a fresh context, so this session stays small. Read only its reply (≤ 8 lines), not its files or diff. It stopped on a `WAITING:` question → ask the user, write the answer under `ANSWER (…, from the user):` in the handoff's `Next`, `relay state <id> status active`, and launch it again with the same prompt. Gate red after its fixes → the item is `blocked`: tell the user. Fixes later (review findings, the user's changes) → launch it again: `Item <id>. Fix: <what, or the review file>.`
+{{#delegated}}The plan's open questions are answered first: the builder can't ask, so settle them with the user at the plan checkpoint. Then launch the `relay-builder` subagent with `Item <id>. Slug <2-4 words>.` It makes the worktree, writes the tests and the code and runs the gate in a fresh context, so this session stays small. Read only its reply (≤ 8 lines), not its files or diff. It stopped on a `WAITING:` question → ask the user, write the answer under `ANSWER (…, from the user):` in the handoff's `Next`, `relay state <id> status active`, and launch it again with the same prompt. Gate red after its fixes → the item is `blocked`: tell the user. Fixes later (review findings, the user's changes) → launch it again: `Item <id>. Fix: <what, or the review file>.`
 {{/delegated}}{{^delegated}}Follow [phases/build.md](phases/build.md).
 {{/delegated}}
 ## 5. Verify — phase `verify`
