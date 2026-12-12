@@ -621,7 +621,10 @@ function cmdWorktree(args) {
 // Copies local files git doesn't carry into a worktree (ignored or untracked) that match copyLocal. Never prints contents.
 function copyLocal(main, wt, cfg, force) {
 	if (!cfg.copyLocal.length) return 0;
-	const ls = (extra) => (tryGit(main, ['ls-files', '--others', '--exclude-standard', ...extra]) ?? '').split('\n');
+	// Ask git only for paths matching the configured patterns: listing every untracked file (node_modules…) can pass
+	// the output buffer, and then nothing at all was copied.
+	const specs = cfg.copyLocal.map((g) => `:(glob)${g}`);
+	const ls = (extra) => (tryGit(main, ['ls-files', '--others', '--exclude-standard', ...extra, '--', ...specs]) ?? '').split('\n');
 	const files = [...new Set([...ls(['--ignored']), ...ls([])])].filter((f) => f && !/(^|\/)(node_modules|dist|bin|obj|\.git)\//.test(f) && !f.startsWith('.relay/'));
 	let n = 0;
 	for (const rel of files) {
