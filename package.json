@@ -2,6 +2,15 @@
 	"name": "@mykola-dzoban/relay",
 	"version": "0.6.0",
 	"description": "A token-lean framework for building software with coding agents: a method from product to PR, agents you can talk to, and a delivery loop any agent can pick up.",
+	"author": "Mykola Dzoban",
+	"homepage": "https://github.com/myk-d/relay#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/myk-d/relay.git"
+	},
+	"bugs": {
+		"url": "https://github.com/myk-d/relay/issues"
+	},
 	"type": "module",
 	"bin": {
 		"relay": "bin/relay.mjs"
@@ -22,7 +31,8 @@
 		"node": ">=20"
 	},
 	"scripts": {
-		"test": "node test/smoke.mjs"
+		"test": "node test/smoke.mjs",
+		"prepublishOnly": "npm test"
 	},
 	"keywords": [
 		"agile",
@@ -36,5 +46,8 @@
 		"sdlc",
 		"spec-driven-development"
 	],
-	"license": "MIT"
+	"license": "MIT",
+	"publishConfig": {
+		"access": "public"
+	}
 }

@@ -33,10 +33,12 @@ Open your agent in your project and say:
 The agent clones Relay, asks a few questions (agents, tracker, base branch, languages) and generates the skills. By hand:
 
 ```bash
-git clone https://github.com/myk-d/relay ~/.relay/relay
+npm install -g @mykola-dzoban/relay
 cd my-project
-node ~/.relay/relay/bin/relay.mjs init --agents claude,codex --tracker none --vcs github
+relay init --agents claude,codex --tracker none --vcs github
 ```
+
+Or from a clone: `git clone https://github.com/myk-d/relay ~/.relay/relay`, then `node ~/.relay/relay/bin/relay.mjs init …`.
 
 ## Use
 
