@@ -59,7 +59,7 @@ It detects build, lint and test commands, writes `.relay/config.json` and genera
 - `worktreeSetup` — commands after creating a worktree, e.g. `npm ci`;
 - `checkpoints` — where to wait for the user: `discover`, `design`, `spec`, `plan`, `commit`, each `ask` (default) or `auto`. Opening a PR always asks: the user may want a visual check, a review or to read the code first;
 - `roles` — which roles to use: each of product, challenger, architect, data, ux, security, lead, reviewer, qa can be `on`, `request` (only when asked), `signal` (only on risky changes) or `off`: `"roles": { "ux": { "mode": "off" } }`;
-- `taskSubagent` — in Claude Code, build and gate each task in a fresh `relay-builder` subagent so the user's session stays small (default `true`; `false` = in the session);
+- `taskSubagent` — in Claude Code, build and gate each task in a fresh `relay-builder` subagent so the user's session stays small (default `true`; `false` = in the session); `builderTier` picks its model tier (default `medium`; risky or hard tasks are launched on `large`);
 - `autonomy` — may `relay-run` take small, clear, non-risky items on its own (`enabled`, `tracks`, `maxFiles`, `maxItems`); it always stops at a ready branch;
 - `git.docFlow` — feature docs go with the code (`with-code`, default) or on their own branches (`separate`, `git.docBranches`).
 

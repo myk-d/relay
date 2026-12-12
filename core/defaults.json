@@ -124,5 +124,6 @@
 	},
 	"roles": {},
 	"taskSubagent": true,
+	"builderTier": "medium",
 	"contextWarn": 150000
 }

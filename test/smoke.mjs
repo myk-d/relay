@@ -52,7 +52,7 @@ check('claude + agents skills and reviewer role', ['.claude/skills/relay-task/SK
 check('no agents dir for .agents target', !fs.existsSync(path.join(repo, '.agents', 'agents')));
 {
 	const rd = (f) => fs.readFileSync(path.join(repo, f), 'utf8');
-	check('build runs in a relay-builder subagent where agents have subagents', /relay-builder/.test(rd('.claude/skills/relay-task/SKILL.md')) && fs.existsSync(path.join(repo, '.claude/agents/relay-builder.md')) && /phases\/build\.md/.test(rd('.claude/agents/relay-builder.md')));
+	check('build runs in a relay-builder subagent where agents have subagents', /relay-builder/.test(rd('.claude/skills/relay-task/SKILL.md')) && fs.existsSync(path.join(repo, '.claude/agents/relay-builder.md')) && /phases\/build\.md/.test(rd('.claude/agents/relay-builder.md')) && /^model: sonnet$/m.test(rd('.claude/agents/relay-builder.md')) && /launch it with model `opus`/.test(rd('.claude/skills/relay-task/SKILL.md')));
 	const cf = path.join(repo, '.relay', 'config.json');
 	const c0 = rd('.relay/config.json');
 	fs.writeFileSync(cf, JSON.stringify({ ...JSON.parse(c0), taskSubagent: false }));
