@@ -79,9 +79,11 @@ export function matcher(st, root) {
 	let open = null;
 	for (const h of st.history ?? []) {
 		const t = Date.parse(h.at);
-		// Skills often call the CLI without --agent: a 'cli' event that resumes work reopens the window too.
-		if ((h.agent === 'claude' || h.agent === 'cli') && /^(init|lock|status active)/.test(h.event)) open ??= t;
-		else if (open && (/^(unlock|status (waiting|blocked|done)|phase done|split)/.test(h.event) || (h.agent && h.agent !== 'claude' && h.agent !== 'cli' && /^lock/.test(h.event)))) { windows.push([open, t]); open = null; }
+		// Work (re)starts with a lock or 'active', and also with any step the agent runs while the item was marked waiting
+		// (a worktree, a gate…): agents keep working after asking. A planned task ('init ready') is not work yet.
+		const mine = h.agent === 'claude' || h.agent === 'cli';
+		if (mine && (/^(init$|lock|status active)/.test(h.event) || (/^(worktree|gate|phase|set )/.test(h.event) && !/^phase done/.test(h.event)))) open ??= t;
+		else if (open && (/^(unlock|status (waiting|blocked|done|ready)|phase done|split)/.test(h.event) || (h.agent && !mine && /^lock/.test(h.event)))) { windows.push([open, t]); open = null; }
 	}
 	if (open) windows.push([open, Infinity]);
 	const created = Date.parse(st.created) || 0;
