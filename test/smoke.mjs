@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 const home = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bin = path.join(home, 'bin', 'relay.mjs');
 // Real path: macOS /var is a link to /private/var and Windows temp has short names; git reports the real one.
+// The dashboard writes its pid next to the registry; works on every OS (no ps).
+const stopDashboard = (port) => { try { process.kill(Number(fs.readFileSync(path.join(env.RELAY_DIR, `dashboard-${port}.pid`), 'utf8'))); } catch {} };
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'relay-smoke-')));
 const repo = path.join(tmp, 'app');
 fs.mkdirSync(repo);
@@ -276,8 +278,7 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		const first = spawnSync('node', [bin, 'dashboard', '--ensure', '--open=false', '--port', port], { cwd: repo, encoding: 'utf8', env });
 		const second = spawnSync('node', [bin, 'dashboard', '--ensure', '--port', port], { cwd: repo, encoding: 'utf8', env });
 		check('dashboard --ensure starts one, then reuses it', /started/.test(first.stdout) && /already running/.test(second.stdout), first.stdout + second.stdout);
-		const pid = spawnSync('sh', ['-c', `ps -eo pid,args | grep "dashboard --port ${port}" | grep -v grep | awk '{print $1}'`], { encoding: 'utf8' }).stdout.trim();
-		if (pid) for (const p of pid.split('\n')) try { process.kill(Number(p)); } catch {}
+		stopDashboard(port);
 	}
 	{
 		// Opened once on this machine → a restart (tab usually still open) doesn't open another.
@@ -286,8 +287,7 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		fs.writeFileSync(path.join(env.RELAY_DIR, 'dashboard.json'), JSON.stringify({ firstOpened: new Date().toISOString() }));
 		const r = spawnSync('node', [bin, 'dashboard', '--ensure', '--port', port], { cwd: repo, encoding: 'utf8', env });
 		check('restart after the first open opens no new tab', /started/.test(r.stdout) && !/opened/.test(r.stdout), r.stdout);
-		const pid = spawnSync('sh', ['-c', `ps -eo pid,args | grep "dashboard --port ${port}" | grep -v grep | awk '{print $1}'`], { encoding: 'utf8' }).stdout.trim();
-		if (pid) for (const p of pid.split('\n')) try { process.kill(Number(p)); } catch {}
+		stopDashboard(port);
 	}
 	{
 		// A long live session → hooks start says STOP; a short one → nothing extra.
@@ -468,6 +468,7 @@ check('commitRelayFiles false keeps git clean and uses this checkout', sh('git',
 	check('switching to committed un-hides the files', /\.relay\/config\.json/.test(st) && /\.agents\/skills\/relay-task\/SKILL\.md/.test(st) && !/\.relay\/work/.test(st), st);
 }
 
-fs.rmSync(tmp, { recursive: true, force: true });
+// Windows may still hold a file for a moment after a process ends.
+try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) { console.error(`cleanup: ${e.message}`); }
 if (failures) { console.error(`${failures} check(s) failed`); process.exit(1); }
 console.log('all checks passed');

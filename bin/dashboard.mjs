@@ -166,7 +166,8 @@ function openBrowser(url) {
 export async function ensureDashboard({ port = 4318, open = true } = {}) {
 	const url = `http://localhost:${port}`;
 	if (await probe(port)) return `dashboard: already running → ${url}`;
-	spawn(process.execPath, [BIN, 'dashboard', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+	// From the home folder: a long-lived process must not hold a project folder (Windows can't delete or move it then).
+	spawn(process.execPath, [BIN, 'dashboard', '--port', String(port)], { cwd: os.homedir(), detached: true, stdio: 'ignore', windowsHide: true }).unref();
 	for (let i = 0; i < 60; i++) {
 		await new Promise((r) => setTimeout(r, 150));
 		if (await probe(port)) {
@@ -217,6 +218,7 @@ export function startDashboard({ port = 4318, open = false }) {
 	server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `relay: port ${port} is busy — already running? (--port N)` : `relay: ${e.message}`); process.exit(1); });
 	server.listen(port, '127.0.0.1', () => {
 		const url = `http://localhost:${port}`;
+		try { fs.mkdirSync(relayDir(), { recursive: true }); fs.writeFileSync(path.join(relayDir(), `dashboard-${port}.pid`), String(process.pid)); } catch {}
 		console.log(`relay dashboard → ${url}  (${Object.keys(registry()).length} project(s); Ctrl+C to stop)`);
 		if (open) {
 			const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
