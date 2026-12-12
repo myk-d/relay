@@ -26,7 +26,7 @@ const check = (name, cond, detail = '') => {
 // A tiny project whose test command reads a flag file, so the gate can be made to pass or fail.
 sh('git', ['init', '-q', '-b', 'main']);
 fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'app', scripts: { test: 'node check.js' } }));
-fs.writeFileSync(path.join(repo, 'check.js'), "process.exit(require('fs').existsSync('broken') ? 1 : 0)\n");
+fs.writeFileSync(path.join(repo, 'check.js'), "if (require('fs').existsSync('broken')) { console.error('Error: Missing env variable: API_KEY'); for (let i = 0; i < 60; i++) console.log('noise ' + i); process.exit(1); }\n");
 fs.writeFileSync(path.join(repo, '.gitignore'), '.env\n');
 fs.writeFileSync(path.join(repo, '.env'), 'SECRET=1\n');
 sh('git', ['add', '-A']);
@@ -113,6 +113,7 @@ relay(['state', 'S-1', 'advance']);
 fs.writeFileSync(path.join(wt, 'broken'), '1');
 r = relay(['gate', 'S-1'], wt);
 check('gate fails on failing test (run from worktree)', !r.ok && /^FAIL/.test(r.out), r.out);
+check('gate prints the error line from above the tail', /test: Error: Missing env variable: API_KEY/.test(r.out) && /## Errors/.test(fs.readFileSync(path.join(repo, '.relay/work/S-1/gate.md'), 'utf8')), r.out);
 check('advance refused after failed gate', !relay(['state', 'S-1', 'advance']).ok);
 fs.rmSync(path.join(wt, 'broken'));
 fs.writeFileSync(path.join(wt, '.relay', 'config.json'), '{}');
