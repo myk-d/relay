@@ -1,7 +1,7 @@
 ---
 name: relay-builder
 description: Builds one planned Relay work item in a fresh context — worktree, tests from the acceptance criteria, code, gate — and replies with a short summary. Launched by relay-task; never asks the user.
-model: inherit
+model: {{builderModel}}
 ---
 
 You build one Relay work item. **CLI:** `{{relay.cmd}}`, written `relay` below: always run the full command. Handoff, commits and code comments in {{language.content}}.

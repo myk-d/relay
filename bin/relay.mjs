@@ -186,7 +186,7 @@ function plan(root) {
 	const skillsDir = path.join(HOME, 'core', 'skills');
 	for (const target of targetsOf(cfg)) {
 		const t = TARGETS[target];
-		const ctx = { ...cfg, target, subagents: !!t.roles, delegated: !!t.roles && cfg.taskSubagent, skillsPath: t.skills };
+		const ctx = { ...cfg, target, subagents: !!t.roles, delegated: !!t.roles && cfg.taskSubagent, skillsPath: t.skills, largeModel: cfg.models[target]?.large ?? 'large', builderModel: cfg.models[target]?.[cfg.builderTier] ?? cfg.builderTier };
 		for (const skill of fs.readdirSync(skillsDir)) {
 			for (const f of listFiles(path.join(skillsDir, skill))) {
 				const body = render(fs.readFileSync(path.join(skillsDir, skill, f), 'utf8'), ctx);
@@ -219,6 +219,7 @@ function plan(root) {
 				out.push({ rel: `${t.roles}/relay-${name}.md`, content: banner(render(tpl, rctx)) });
 			}
 			// Build and gate of each task in a fresh context, so a session that does several tasks stays small.
+			// Builder model: the configured tier (default medium); a hard task can be launched on the large one.
 			if (cfg.taskSubagent) out.push({ rel: `${t.roles}/relay-builder.md`, content: banner(render(fs.readFileSync(path.join(HOME, 'core', 'shared', 'builder.md'), 'utf8'), ctx)) });
 		}
 	}

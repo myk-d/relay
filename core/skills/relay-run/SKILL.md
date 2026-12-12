@@ -20,7 +20,7 @@ Never merge, never push to `{{git.base}}`, never deploy, never touch secrets, ne
 
 1. Follow `relay-task` up to and including the track step: context, `relay track <id> --files … --text …`.
 2. `relay auto <id>`. `no — …` → stop this item: `relay state <id> status waiting --reason "needs you: <reasons>"`, note it for the report, go to the next item.
-3. `ok` → continue `relay-task` with these changes: the plan is not shown for approval (write it to the handoff); open questions → treat as `no` (step 2); commit without asking. Reviews follow `relay-task` and run whenever it would *offer* one.
+3. `ok` → continue `relay-task` with these changes: the plan is not shown for approval (write it to the handoff); open questions → treat as `no` (step 2); commit without asking. Reviews run only where `relay-task` would run them without asking (risky signals, or `review.code` = `always`); one it would only offer goes into the report as available.
 4. Stop the item at the step "Before the PR": leave the branch committed in its worktree, `relay state <id> status waiting --reason "ready: branch <branch>, PR waits for you"`, unlock.
 5. Gate still red after {{fixAttempts}} fixes, or anything the rules above forbid is needed → `status blocked` with the reason, unlock, next item.
 
