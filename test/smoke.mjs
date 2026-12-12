@@ -176,6 +176,25 @@ check('worktree created', r.ok && fs.existsSync(wt), r.out);
 check('local file copied into worktree', fs.existsSync(path.join(wt, '.env')) && /1 local file/.test(r.out), r.out);
 fs.rmSync(path.join(repo, 'node_modules'), { recursive: true, force: true });
 check('branch from pattern', sh('git', ['branch', '--show-current'], wt).trim() === 'feature/s-1-add-greeting');
+// A task whose story says it depends on unmerged work starts from that work's branch
+{
+	const sd = path.join(repo, 'docs/features/dep/stories');
+	fs.mkdirSync(sd, { recursive: true });
+	fs.writeFileSync(path.join(sd, 'D-1.md'), '# D-1\n\n## Tasks\n- D-2 — data — S — depends on: none\n- D-3 — hook — M — depends on: D-2\n- D-4 — UI — S — depends on: D-9\n');
+	for (const id of ['D-2', 'D-3', 'D-4']) relay(['state', id, 'init', '--title', id, '--agent', 'claude']);
+	relay(['worktree', 'D-2']);
+	const w2 = path.join(tmp, 'app-worktrees', 'D-2');
+	fs.writeFileSync(path.join(w2, 'from-d2.txt'), 'x');
+	sh('git', ['add', 'from-d2.txt'], w2); sh('git', ['commit', '-qm', 'd2'], w2);
+	const r3 = relay(['worktree', 'D-3']);
+	const st3 = JSON.parse(fs.readFileSync(path.join(repo, '.relay/work/D-3/state.json'), 'utf8'));
+	check('dependent task starts from its dependency branch', fs.existsSync(path.join(tmp, 'app-worktrees', 'D-3', 'from-d2.txt')) && /starting from feature\/d-2/.test(r3.out) && st3.base === 'feature/d-2-d-2', r3.out + st3.base);
+	const r4 = relay(['worktree', 'D-4']);
+	check('dependency not started → warned, base kept', /depends on D-9 \(not started/.test(r4.out) && !fs.existsSync(path.join(tmp, 'app-worktrees', 'D-4', 'from-d2.txt')), r4.out);
+	for (const id of ['D-2', 'D-3', 'D-4']) { sh('git', ['worktree', 'remove', '--force', path.join(tmp, 'app-worktrees', id)]); fs.rmSync(path.join(repo, '.relay/work', id), { recursive: true }); }
+	sh('git', ['branch', '-D', 'feature/d-2-d-2', 'feature/d-3-d-3', 'feature/d-4-d-4']);
+	fs.rmSync(path.join(repo, 'docs/features/dep'), { recursive: true });
+}
 relay(['state', 'S-1', 'advance']);
 fs.writeFileSync(path.join(wt, 'broken'), '1');
 r = relay(['gate', 'S-1'], wt);

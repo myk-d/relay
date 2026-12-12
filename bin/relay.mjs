@@ -671,6 +671,24 @@ function cmdTrack(args) {
 }
 
 // ---------- worktree ----------
+// A task whose story says it depends on unmerged work starts from that work's branch, not from the base,
+// so its code is there from the first build. Unless the base was set by hand (relay state <id> set base=…).
+function baseOnDependencies(root, cfg, id, st) {
+	if (st.base !== `${cfg.git.remote}/${cfg.git.base}`) return [];
+	const deps = storyTasks(root, cfg)[id]?.deps ?? [];
+	const open = [];
+	for (const d of deps) {
+		const w = depState(root, cfg, d);
+		if (w.merged) continue;
+		if (w.branch && tryGit(root, ['rev-parse', '--verify', '-q', `refs/heads/${w.branch}`])) open.push({ d, branch: w.branch });
+		else console.log(`⚠ ${id} depends on ${d} (${w.text}): its code isn't anywhere yet — build ${d} first, or go on knowing it's missing`);
+	}
+	if (!open.length) return [];
+	st.base = open[0].branch;
+	console.log(`${id} depends on ${open.map((o) => o.d).join(', ')}, not merged yet: starting from ${open[0].branch}. Its PR will carry that work too, until ${open[0].d} is merged.`);
+	return open.slice(1).map((o) => o.branch);
+}
+
 function cmdWorktree(args) {
 	const root = mainCheckout(process.cwd());
 	const cfg = loadConfig(root);
@@ -689,7 +707,14 @@ function cmdWorktree(args) {
 	tryGit(root, ['fetch', '-q', cfg.git.remote, cfg.git.base]);
 	if (exists(wt)) console.log(`reusing ${slash(wt)}`);
 	else if (tryGit(root, ['rev-parse', '--verify', `refs/heads/${branch}`])) git(root, ['worktree', 'add', wt, branch]);
-	else git(root, ['worktree', 'add', '-b', branch, wt, tryGit(root, ['rev-parse', '--verify', st.base]) ? st.base : 'HEAD']);
+	else {
+		const extra = baseOnDependencies(root, cfg, id, st);
+		git(root, ['worktree', 'add', '-b', branch, wt, tryGit(root, ['rev-parse', '--verify', st.base]) ? st.base : 'HEAD']);
+		for (const b of extra) {
+			if (spawnSync('git', ['merge', '-q', '--no-edit', b], { cwd: wt, encoding: 'utf8' }).status === 0) console.log(`merged ${b} in (also a dependency)`);
+			else { tryGit(wt, ['merge', '--abort']); console.log(`⚠ ${b} (also a dependency) doesn't merge cleanly: merge it yourself, or wait until it is merged`); }
+		}
+	}
 	const copied = copyLocal(root, wt, cfg, args.force);
 	st.worktree = slash(wt);
 	st.branch = tryGit(wt, ['branch', '--show-current']) ?? branch;
@@ -772,13 +797,8 @@ function cmdCost(args) {
 // Facts for a retro, computed rather than read by the model: per item its track, time from start to done,
 // gate failures, waits for the user, takeovers by other agents, and Claude Code tokens. --feature limits it to one epic.
 // ---------- order ----------
-// Facts for planning a run of several tasks: story and feature of each, declared dependencies and where they stand,
-// and a first layering by those dependencies. The agent still reads the tasks and decides (links across stories).
-function cmdOrder(args) {
-	const root = mainCheckout(process.cwd());
-	const cfg = loadConfig(root);
-	const ids = args._.flatMap((a) => a.split(',')).map((s) => s.trim()).filter(Boolean);
-	if (!ids.length) die('usage: relay order <id> [<id>…]');
+// Tasks as the stories list them: `- ID — title — size — depends on: A, B`.
+function storyTasks(root, cfg) {
 	const tasks = {};
 	const fdir = path.join(root, cfg.paths.docs, 'features');
 	for (const feature of exists(fdir) ? fs.readdirSync(fdir) : []) {
@@ -791,17 +811,30 @@ function cmdOrder(args) {
 				tasks[m[1]] = { feature, story: f.replace(/\.md$/, ''), title: m[2], deps: (m[3] ?? '').split(/[,\s]+/).filter((d) => /\d/.test(d)) };
 		}
 	}
-	const base = `${cfg.git.remote}/${cfg.git.base}`;
+	return tasks;
+}
+// Where a task another one depends on stands: merged, or its branch while it isn't.
+function depState(root, cfg, id) {
+	const st = exists(stateFile(root, id)) ? loadState(root, id) : null;
+	if (!st) return { text: 'not started in Relay' };
+	// A fresh branch is an ancestor of the base too, so only a finished item counts as merged that way;
+	// squash merges leave the branch outside the base: ask the PR when there is one.
+	let merged = st.phase === 'done' && st.branch && tryGit(root, ['merge-base', '--is-ancestor', st.branch, `${cfg.git.remote}/${cfg.git.base}`]) !== null;
+	if (!merged && st.pr && cfg.vcs.type === 'github') merged = spawnSync('gh', ['pr', 'view', st.pr, '--json', 'state', '-q', '.state'], { encoding: 'utf8', timeout: 15000 }).stdout?.trim() === 'MERGED';
+	if (merged) return { text: 'merged', merged: true };
+	return { text: `${st.status}/${st.phase}${st.branch ? `, branch ${st.branch}` : ''}${st.pr ? `, PR ${st.pr}` : ''}`, branch: st.branch };
+}
+
+// Facts for planning a run of several tasks: story and feature of each, declared dependencies and where they stand,
+// and a first layering by those dependencies. The agent still reads the tasks and decides (links across stories).
+function cmdOrder(args) {
+	const root = mainCheckout(process.cwd());
+	const cfg = loadConfig(root);
+	const ids = args._.flatMap((a) => a.split(',')).map((s) => s.trim()).filter(Boolean);
+	if (!ids.length) die('usage: relay order <id> [<id>…]');
+	const tasks = storyTasks(root, cfg);
 	tryGit(root, ['fetch', '-q', cfg.git.remote, cfg.git.base]);
-	const where = (id) => {
-		const st = exists(stateFile(root, id)) ? loadState(root, id) : null;
-		if (!st) return { text: 'not started in Relay' };
-		// Squash merges leave the branch outside the base: ask the PR when there is one.
-		let merged = st.branch && tryGit(root, ['merge-base', '--is-ancestor', st.branch, base]) !== null;
-		if (!merged && st.pr && cfg.vcs.type === 'github') merged = spawnSync('gh', ['pr', 'view', st.pr, '--json', 'state', '-q', '.state'], { encoding: 'utf8', timeout: 15000 }).stdout?.trim() === 'MERGED';
-		if (merged) return { text: 'merged', merged: true };
-		return { text: `${st.status}/${st.phase}${st.branch ? `, branch ${st.branch}` : ''}${st.pr ? `, PR ${st.pr}` : ''}`, branch: st.branch };
-	};
+	const where = (id) => depState(root, cfg, id);
 	const run = new Set(ids);
 	const layer = {};
 	const depth = (id, seen = new Set()) => {
