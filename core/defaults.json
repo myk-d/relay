@@ -1,4 +1,5 @@
 {
+	"cli": "",
 	"agents": [
 		"claude",
 		"codex"
@@ -23,7 +24,7 @@
 		"branch": "feature/{id}-{slug}",
 		"commit": "`type: summary` (feat, fix, refactor, docs, test, chore), one line",
 		"worktrees": true,
-		"commitRelayFiles": false,
+		"commitRelayFiles": true,
 		"docFlow": "with-code",
 		"docBranches": {
 			"product": "ba/{slug}",
