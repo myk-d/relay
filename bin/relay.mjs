@@ -220,8 +220,6 @@ function plan(root) {
 			}
 		}
 	}
-	// Agent cards stay short so extensions don't eat the savings.
-	for (const o of out) if (/\/relay-task\/roles\/[^/]+\.md$/.test(o.rel) && o.content.split('\n').length > CARD_LINES + 1) console.log(`  warn   ${o.rel}: ${o.content.split('\n').length} lines — agent cards should stay ≤ ${CARD_LINES}`);
 	return { cfg, out: dedupe(out) };
 }
 // A later entry for the same path wins (a project card over a core one).
@@ -244,6 +242,9 @@ function cmdUpdate(args) {
 	const root = mainCheckout(args.project ?? process.cwd());
 	const { cfg, out } = plan(root);
 	registerProject(root, cfg);
+	// Agent cards and descriptions stay short so extensions don't eat the savings.
+	for (const o of out) if (/\/relay-task\/roles\/[^/]+\.md$/.test(o.rel) && o.content.split('\n').length > CARD_LINES + 1) console.log(`  warn   ${o.rel}: ${o.content.split('\n').length} lines — agent cards should stay ≤ ${CARD_LINES}`);
+	for (const o of sizeOf(root, out).over) console.log(`  warn   over budget: ${o} (relay stats)`);
 	const mf = path.join(root, '.relay', 'manifest.json');
 	const manifest = exists(mf) ? readJson(mf) : { files: {} };
 	const next = { relay: VERSION, generated: now(), files: {} };
@@ -708,6 +709,105 @@ function cmdCost(args) {
 // ---------- report ----------
 // Facts for a retro, computed rather than read by the model: per item its track, time from start to done,
 // gate failures, waits for the user, takeovers by other agents, and Claude Code tokens. --feature limits it to one epic.
+// ---------- stats ----------
+// What Relay costs in context: what every session carries (skill and agent descriptions), what each skill loads when it
+// runs, and — from Claude Code transcripts — what sessions actually loaded and read again and again.
+const tok = (s) => Math.ceil(s.length / 4);
+function sizeOf(root, out) {
+	const B = readJson(path.join(HOME, 'core', 'budgets.json'));
+	const targets = {};
+	for (const { rel, content } of out) {
+		const m = rel.match(/^([^/]+(?:\/[^/]+)?)\/(skills|agents)\/(.+)$/);
+		if (!m) continue;
+		const t = (targets[m[1]] ??= { always: 0, skills: {}, agents: {} });
+		const desc = content.match(/^---\n[\s\S]*?^description: (.*)$/m)?.[1] ?? '';
+		if (m[2] === 'agents') { t.agents[m[3]] = { desc: tok(desc), body: tok(content) }; t.always += tok(desc); continue; }
+		const [skill, ...file] = m[3].split('/');
+		const s = (t.skills[skill] ??= { desc: 0, skill: 0, folder: 0, roles: {} });
+		s.folder += tok(content);
+		if (file.join('/') === 'SKILL.md') { s.desc = tok(desc); s.skill = tok(content); t.always += tok(desc); }
+		if (file[0] === 'roles') s.roles[file.at(-1)] = tok(content);
+	}
+	const over = [];
+	for (const [t, v] of Object.entries(targets)) {
+		if (v.always > B.alwaysLoaded) over.push(`${t}: descriptions ${v.always} > ${B.alwaysLoaded} in every session`);
+		for (const [k, s] of Object.entries(v.skills)) {
+			if (s.desc > B.description) over.push(`${t}/${k}: description ${s.desc} > ${B.description}`);
+			const lim = B.skills[k] ?? B.skill;
+			if (s.skill > lim) over.push(`${t}/${k}/SKILL.md: ${s.skill} > ${lim}`);
+			for (const [r, n] of Object.entries(s.roles)) if (n > B.role) over.push(`${t}/${k}/roles/${r}: ${n} > ${B.role}`);
+		}
+		for (const [a, s] of Object.entries(v.agents)) if (s.desc > B.description) over.push(`${t}/agents/${a}: description ${s.desc} > ${B.description}`);
+	}
+	return { targets, over: [...new Set(over)], budgets: B };
+}
+// From Claude Code transcripts of this project and its worktrees: skills loaded, files read more than once in a session.
+function sessionStats(root, cfg, since) {
+	const dir = process.env.RELAY_CLAUDE_PROJECTS ?? path.join(os.homedir(), '.claude', 'projects');
+	const keys = [root, cfg.paths.worktreesAbs].filter(Boolean).map((p) => slash(path.resolve(p)).replace(/[^A-Za-z0-9]/g, '-'));
+	const res = { sessions: 0, loads: {}, rereads: {}, startCtx: [] };
+	let folders = [];
+	try { folders = fs.readdirSync(dir).filter((f) => keys.some((k) => f === k || f.startsWith(k + '-'))); } catch { return res; }
+	for (const f of folders) for (const file of fs.readdirSync(path.join(dir, f)).filter((x) => x.endsWith('.jsonl'))) {
+		const p = path.join(dir, f, file);
+		if (fs.statSync(p).mtimeMs < since) continue;
+		const reads = {};
+		let first = 0, any = false;
+		for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
+			let d; try { d = JSON.parse(line); } catch { continue; }
+			const msg = d.message ?? {};
+			if (d.type === 'assistant' && msg.usage) {
+				any = true;
+				first ||= (msg.usage.input_tokens ?? 0) + (msg.usage.cache_read_input_tokens ?? 0) + (msg.usage.cache_creation_input_tokens ?? 0);
+				for (const c of msg.content ?? []) {
+					if (c.type !== 'tool_use') continue;
+					// The Read tool, and whole-file reads from the shell (cat, sed -n, head, tail).
+					const files = c.name === 'Read' && c.input?.file_path ? [c.input.file_path]
+						: c.name === 'Bash' ? [...String(c.input?.command ?? '').matchAll(/\b(?:cat|head|tail|sed -n '?[\d,p]+'?)\s+(?:-n\s*\d+\s+)?([^\s|;&>]+\.(?:md|json|ts|tsx|js|mjs|py|cs))\b/g)].map((m) => m[1]) : [];
+					for (const f0 of files) {
+						const rel = slash(f0).replace(/^.*?\/(?=(docs|src|\.relay|\.claude|\.agents)\/)/, '');
+						reads[rel] = (reads[rel] ?? 0) + 1;
+					}
+				}
+			}
+			if (d.type === 'user' && Array.isArray(msg.content)) for (const c of msg.content) {
+				const m = c.type === 'text' && c.text?.match(/^Base directory for this skill: .*?\/(relay-[\w-]+)/);
+				if (m) { const l = (res.loads[m[1]] ??= { n: 0, tokens: 0 }); l.n++; l.tokens += tok(c.text); }
+			}
+		}
+		if (!any) continue;
+		res.sessions++;
+		res.startCtx.push(first);
+		for (const [r, n] of Object.entries(reads)) if (n > 1) { const x = (res.rereads[r] ??= { sessions: 0, extra: 0 }); x.sessions++; x.extra += n - 1; }
+	}
+	return res;
+}
+function cmdStats(args) {
+	const root = mainCheckout(args.project ?? process.cwd());
+	const { cfg, out } = plan(root);
+	const { targets, over, budgets } = sizeOf(root, out);
+	const since = args.since ? Date.parse(args.since) : Date.now() - 14 * 864e5;
+	const used = args.check ? null : sessionStats(root, cfg, since);
+	if (args.json) { console.log(JSON.stringify({ targets, over, budgets, sessions: used }, null, 2)); if (args.check && over.length) process.exitCode = 1; return; }
+	if (!args.check) {
+		console.log('≈ tokens (characters / 4)\n');
+		for (const [t, v] of Object.entries(targets)) {
+			console.log(`${t}: ${v.always} in every session (descriptions of ${Object.keys(v.skills).length} skills, ${Object.keys(v.agents).length} agents)`);
+			console.log(`  ${'skill'.padEnd(20)} ${'desc'.padStart(5)} ${'SKILL.md'.padStart(9)} ${'folder'.padStart(7)}`);
+			for (const [k, s] of Object.entries(v.skills).sort((a, b) => b[1].skill - a[1].skill)) console.log(`  ${k.padEnd(20)} ${String(s.desc).padStart(5)} ${String(s.skill).padStart(9)} ${String(s.folder).padStart(7)}`);
+		}
+		if (used.sessions) {
+			const med = [...used.startCtx].sort((a, b) => a - b)[Math.floor(used.startCtx.length / 2)];
+			console.log(`\nClaude Code, ${used.sessions} session(s) since ${new Date(since).toISOString().slice(0, 10)}: first call carries ${usage.kfmt(med)} (median) — system prompt, CLAUDE.md, tools and descriptions`);
+			for (const [k, l] of Object.entries(used.loads).sort((a, b) => b[1].tokens - a[1].tokens)) console.log(`  ${k.padEnd(20)} loaded ${l.n}× · ${usage.kfmt(l.tokens)}`);
+			const rr = Object.entries(used.rereads).sort((a, b) => b[1].extra - a[1].extra).slice(0, 8);
+			if (rr.length) { console.log('  read again in the same session:'); for (const [r, x] of rr) console.log(`    ${r} — ${x.extra} extra read(s) in ${x.sessions} session(s)`); }
+		}
+	}
+	for (const o of over) console.log(`over budget: ${o}`);
+	if (args.check) { console.log(over.length ? `${over.length} over budget` : 'within budget'); if (over.length) process.exitCode = 1; }
+}
+
 function cmdReport(args) {
 	const root = mainCheckout(process.cwd());
 	const dir = path.join(root, '.relay', 'work');
@@ -1008,7 +1108,7 @@ async function cmdDashboard(args) {
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
-const COMMANDS = { report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

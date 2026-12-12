@@ -1,0 +1,8 @@
+{
+	"_": "Size limits in approximate tokens (characters / 4). Descriptions load into every session of the agent, so they are the strictest. `relay stats --check` and the tests fail when a core file passes them; `relay update` warns.",
+	"description": 120,
+	"alwaysLoaded": 1500,
+	"skill": 900,
+	"skills": { "relay-task": 2300 },
+	"role": 450
+}

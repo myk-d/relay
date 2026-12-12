@@ -88,7 +88,7 @@ Each agent is a card of at most 40 lines — inputs, output format, rules, no pe
 - **Your own integrations.** Private instructions in `~/.relay/integrations/`, enabled per project in an uncommitted file; skills only call `relay hooks <event>`, so nothing about them reaches the repo.
 - **Session size warning.** For Claude Code, `relay update` adds a hook to `.claude/settings.local.json` (never committed): when a session's context passes 150k tokens, every prompt shows a one-line warning to `/clear` and continue with `relay-continue`. A long session was the biggest token cost we measured. Change or turn off with `"contextWarn"` in `.relay/local.json` (`0` = off).
 - **Dashboard.** `relay dashboard --open` — a local board of every item in all your Relay projects: what needs you, what is paused and who can continue it, gate results, PRs, tokens per item. It starts by itself in the background when work on an item begins (once; a running one is reused — off with `"dashboard": false` in `.relay/local.json`). From an item you can set its status or answer the agent's question; the answer goes into the handoff and `relay-continue` picks it up.
-- **Cost.** `relay cost <id>` sums Claude Code tokens for the item from local transcripts.
+- **Cost.** `relay cost <id>` sums Claude Code tokens for the item from local transcripts. `relay stats` shows what Relay itself costs in context: what every session carries (skill and agent descriptions), the size of each skill, which skills sessions loaded and which files they read again and again. Core skills have size budgets (`core/budgets.json`); `relay update` warns when a project's own agents or workflows pass them.
 - **Shared setup.** The config, the generated skills and your project's own agents and workflows are committed, so the whole team works the same way; skills run the CLI as `npx -y @mykola-dzoban/relay@<version>`. Work-item state and per-machine settings stay local. `relay init --local-files` keeps everything out of git.
 - **State and handoff.** Each item has `.relay/work/<id>/state.json` (written only by the CLI) and `handoff.md` (written by agents: summary, plan, decisions, next). Both stay local.
 - **Gate.** `relay gate <id>` checks protected files and runs build, lint and test from the main checkout's config, so a branch can't change what it is judged by. Leaving `verify` needs a passing gate on the exact current code.
@@ -107,6 +107,7 @@ relay gate <id>
 relay map [status|stamp]
 relay cost <id>
 relay report [--feature slug]
+relay stats [--check] [--since date] [--json]
 relay dashboard [--open]
 relay migrate [--dry-run] [--notes]
 relay auto <id>
