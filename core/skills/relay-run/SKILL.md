@@ -18,7 +18,7 @@ Never merge, never push to `{{git.base}}`, never deploy, never touch secrets, ne
 
 ## Order — decided here, not by the builders
 
-`relay order <ids>` → each task's story, declared dependencies and where they stand, and a first order. Then read each task's `Do` and `Files` lines ([tracker.md](tracker.md)) and decide: tasks from different stories can share files or modules.
+`relay order <ids>` → each task's story, declared dependencies and where they stand, and a first order. Then read each task in full ([tracker.md](tracker.md)) and the story it belongs to (Summary, AC, Context, Tasks; each story once), and decide the order from that: tasks from different stories can still depend on each other or share files. The design and the code stay with the builders.
 - Depends on an unmerged task → after it, on its branch: `relay state <id> set base=<branch>` before the worktree; no branch yet and not in this run → `needs you` (step 2).
 - {{#delegated}}Builders run side by side only with no dependency and no shared files between them: prompt `Alongside: <id> (<files>), don't touch them.`; a dependent one gets `Builds on: <id> (branch <branch>, in your base).`{{/delegated}}{{^delegated}}One task at a time.{{/delegated}}
 
