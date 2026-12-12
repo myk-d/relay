@@ -17,13 +17,13 @@ You are installing Relay into the user's project. Follow the steps in order, run
 
 ## 1. Get Relay
 
-If `~/.relay/relay` (or a path the user names) already holds a clone, `git -C <it> pull`. Otherwise:
+`relay version` works (installed with `npm install -g @mykola-dzoban/relay`) → use `relay` wherever this file says `node <relay>/bin/relay.mjs`, and skip the test run below. Otherwise, if `~/.relay/relay` (or a path the user names) already holds a clone, `git -C <it> pull`. Otherwise:
 
 ```bash
 git clone https://github.com/myk-d/relay ~/.relay/relay
 ```
 
-Then check it: `node <relay>/bin/relay.mjs version` and `npm --prefix <relay> test` (must end with `all checks passed`; it writes only to temp folders). Needs git and Node ≥ 18.
+Then check it: `node <relay>/bin/relay.mjs version` and `npm --prefix <relay> test` (must end with `all checks passed`; it writes only to temp folders). Needs git and Node ≥ 20.
 
 ## 1a. Moving from factory
 
