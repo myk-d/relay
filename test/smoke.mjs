@@ -50,6 +50,18 @@ const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e
 ['.claude', '.agents'].forEach((d) => walk(path.join(repo, d)));
 check('claude + agents skills and reviewer role', ['.claude/skills/relay-task/SKILL.md', '.agents/skills/relay-continue/SKILL.md', '.claude/agents/relay-reviewer.md'].every((f) => fs.existsSync(path.join(repo, f))));
 check('no agents dir for .agents target', !fs.existsSync(path.join(repo, '.agents', 'agents')));
+{
+	const rd = (f) => fs.readFileSync(path.join(repo, f), 'utf8');
+	check('build runs in a relay-builder subagent where agents have subagents', /relay-builder/.test(rd('.claude/skills/relay-task/SKILL.md')) && fs.existsSync(path.join(repo, '.claude/agents/relay-builder.md')) && /phases\/build\.md/.test(rd('.claude/agents/relay-builder.md')));
+	const cf = path.join(repo, '.relay', 'config.json');
+	const c0 = rd('.relay/config.json');
+	fs.writeFileSync(cf, JSON.stringify({ ...JSON.parse(c0), taskSubagent: false }));
+	relay(['update']);
+	check('taskSubagent false → build in the session, no builder', !/relay-builder/.test(rd('.claude/skills/relay-task/SKILL.md')) && !fs.existsSync(path.join(repo, '.claude/agents/relay-builder.md')));
+	fs.writeFileSync(cf, c0);
+	relay(['update']);
+	check('agents without subagents build in the session', !/relay-builder/.test(rd('.agents/skills/relay-task/SKILL.md')) && /phases\/build\.md/.test(rd('.agents/skills/relay-task/SKILL.md')));
+}
 const bad = generated.filter((f) => /\{\{|\[object Object\]|undefined/.test(fs.readFileSync(f, 'utf8')));
 check('every generated file fully rendered', !bad.length, bad.join('\n'));
 // Every relative markdown link in a generated file points at a file that exists.
@@ -418,6 +430,7 @@ check('local init: pio build, agents target only', r.ok && /build pio run/.test(
 relay(['state', 'F-1', 'init', '--title', 'blink'], local);
 r = relay(['worktree', 'F-1'], local);
 check('local worktree = main checkout on main', r.ok && /on main/.test(r.out), r.out);
+check('no builder where it is off or unsupported', !fs.existsSync(path.join(local, '.agents/agents/relay-builder.md')));
 check('commitRelayFiles false keeps git clean and uses this checkout', sh('git', ['status', '--short'], local).trim() === '' && fs.readFileSync(path.join(local, '.agents/skills/relay-task/SKILL.md'), 'utf8').includes(`node ${bin.replaceAll('\\', '/')}`), sh('git', ['status', '--short'], local));
 {
 	const cf = path.join(local, '.relay/config.json');

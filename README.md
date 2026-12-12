@@ -76,6 +76,8 @@ Nine agents, each with one job and one document. The phase decides which of them
 
 Each agent is a card of at most 40 lines — inputs, output format, rules, no persona — in `core/skills/relay-task/roles/`. Inside a phase it runs as a subagent (in Claude Code) or in turn (other agents): it gets file paths, not file contents, and replies with one line, so the main session stays small. Model tiers map to real models per coding agent in the config (`models`), and any agent can be switched off or set to run on request (`roles`). Talk to one directly with `relay-agent <name>`, add your own or replace one in `.relay/roles/<name>.md`.
 
+**Builder.** In Claude Code each task's build and gate run in a `relay-builder` subagent with a fresh context: it reads the handoff, writes the tests and the code, runs the gate and replies in a few lines. The session you talk to keeps only the plan, the summaries and the checkpoints, so several tasks in a row don't pile up context. Questions only you can answer come back to you; reviews and the PR stay in your session. Turn it off with `"taskSubagent": false`.
+
 ## How it works
 
 - **Tracks.** `quick` (≤ 3 files, nothing risky): plan → build → verify → ship. `standard` adds a short spec; `full` adds discover and design. `relay track` suggests one from cheap signals — file count, risky paths and words — and you confirm.

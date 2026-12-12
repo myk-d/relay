@@ -186,7 +186,7 @@ function plan(root) {
 	const skillsDir = path.join(HOME, 'core', 'skills');
 	for (const target of targetsOf(cfg)) {
 		const t = TARGETS[target];
-		const ctx = { ...cfg, target, subagents: !!t.roles, skillsPath: t.skills };
+		const ctx = { ...cfg, target, subagents: !!t.roles, delegated: !!t.roles && cfg.taskSubagent, skillsPath: t.skills };
 		for (const skill of fs.readdirSync(skillsDir)) {
 			for (const f of listFiles(path.join(skillsDir, skill))) {
 				const body = render(fs.readFileSync(path.join(skillsDir, skill, f), 'utf8'), ctx);
@@ -218,6 +218,8 @@ function plan(root) {
 				const rctx = { ...ctx, roleName: name, roleDescription: def.description, roleModel: cfg.models[target]?.[tier] ?? tier };
 				out.push({ rel: `${t.roles}/relay-${name}.md`, content: banner(render(tpl, rctx)) });
 			}
+			// Build and gate of each task in a fresh context, so a session that does several tasks stays small.
+			if (cfg.taskSubagent) out.push({ rel: `${t.roles}/relay-builder.md`, content: banner(render(fs.readFileSync(path.join(HOME, 'core', 'shared', 'builder.md'), 'utf8'), ctx)) });
 		}
 	}
 	return { cfg, out: dedupe(out) };
