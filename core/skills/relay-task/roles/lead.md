@@ -3,7 +3,7 @@
 Input: `prd.md`, `design.md`, `security.md` (if any) — Summary and the sections you split by; the project map overview.
 Output: stories and their tasks — story files, tracker items as [../tracker.md](../tracker.md) says, and a list in `.relay/work/<id>/plan.md` (first line: `<n> stories, <m> tasks — <order>`).
 
-**Story** — one piece of the feature from the user's side; a capability may take several. File `{{paths.docs}}/features/<slug>/stories/<story id>.md` (context for agents, developers and testers) + a tracker item (status):
+**Story** — one piece of the feature from the user's side; a capability may take several. File `{{paths.docs}}/features/<slug>/stories/<story id>.md`, named by the tracker ID (`ABC-34.md`; no tracker → `S-<n>.md`), (context for agents, developers and testers) + a tracker item (status):
 ```
 # <story id> — <title>
 Summary: <one line: the user can … >

@@ -31,7 +31,7 @@ const TRACKS = {
 	standard: ['spec', 'plan', 'build', 'verify', 'ship', 'done'],
 	full: ['discover', 'design', 'plan', 'build', 'verify', 'ship', 'done'],
 };
-const STATUSES = ['active', 'waiting', 'blocked', 'done'];
+const STATUSES = ['ready', 'active', 'waiting', 'blocked', 'done']; // ready = planned, nobody on it yet
 const LOCK_MINUTES = 30;
 
 // ---------- utils ----------
@@ -417,7 +417,7 @@ function cmdState(args) {
 		if (!TRACKS[track]) die(`unknown track "${track}" (quick | standard | full)`);
 		const phase = args.phase ?? TRACKS[track][0];
 		if (!TRACKS[track].includes(phase) || phase === 'done') die(`phase "${phase}" is not on track ${track} (${TRACKS[track].join(', ')})`);
-		const st = { id, title: args.title ?? '', track, phase, status: 'active', base: `${cfg.git.remote}/${cfg.git.base}`, branch: null, worktree: null, feature: args.feature ?? null, parent: args.parent ?? null, children: [], lock: agent ? { agent, at: now() } : null, gate: null, signals: null, created: now(), updated: null, history: [] };
+		const st = { id, title: args.title ?? '', track, phase, status: args.ready ? 'ready' : 'active', base: `${cfg.git.remote}/${cfg.git.base}`, branch: null, worktree: null, feature: args.feature ?? null, parent: args.parent ?? null, children: [], lock: agent && !args.ready ? { agent, at: now() } : null, gate: null, signals: null, created: now(), updated: null, history: [] };
 		saveState(root, st, 'init', agent);
 		const hf = path.join(workDir(root, id), 'handoff.md');
 		if (!exists(hf)) write(hf, render(fs.readFileSync(path.join(HOME, 'core', 'shared', 'handoff.md'), 'utf8'), { id, title: st.title }));
@@ -969,7 +969,7 @@ const HELP = `relay ${VERSION}
   track [<id>] [--files a,b] [--text-file f]       suggest a track from cheap signals
   worktree <id> [--slug words]                     create or reuse the item's worktree and branch, copy local files
   gate <id> [--all]                                protected files + build, lint, test from the main checkout's config
-  state <id> init … [--phase build --feature slug --parent id]   a story whose plan was approved with its feature
+  state <id> init … [--phase build --feature slug --parent id --ready]   a planned task: status ready, no lock, until an agent picks it up
   state <id> split S-2,S-3                         close a feature item in its plan phase, recording its stories
   map [status|stamp]                               is the project map fresh; record its commit after relay-map wrote it
   auto <id>                                        may this item run without stopping (autonomy rules)

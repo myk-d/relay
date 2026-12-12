@@ -263,6 +263,12 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		check('report lists items with totals', /S-1/.test(rep) && /item\(s\) · gate failures \d+/.test(rep), rep);
 		check('report --json', Array.isArray(JSON.parse(run(['report', '--json']).out)));
 	}
+	{
+		const rr = run(['state', 'T-9', 'init', '--title', 'planned', '--phase', 'build', '--track', 'quick', '--parent', 'S-1', '--ready', '--agent', 'claude']);
+		const st9 = JSON.parse(fs.readFileSync(path.join(repo, '.relay/work/T-9/state.json'), 'utf8'));
+		check('planned task starts ready, unlocked', st9.status === 'ready' && st9.lock === null && st9.phase === 'build', rr.out);
+		check('ready is a status', run(['state', 'T-9', 'status', 'active']).out.includes('active'));
+	}
 	check('no hooks by default', run(['hooks', 'start', 'S-1']).out === 'none');
 	const src = path.join(tmp, 'mytracker.md');
 	fs.writeFileSync(src, '---\nevents: start, done\n---\n## start\nmark it\n## done\nclose it\n');
