@@ -1,6 +1,7 @@
 // Smoke test: a temp git repo goes through init, update, state, track, worktree and gate.
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -91,6 +92,37 @@ fs.writeFileSync(path.join(repo, '.claude/skills/relay-task/SKILL.md'), 'hand ed
 r = relay(['update']);
 check('hand-edited file kept', /keep\s+\.claude\/skills\/relay-task\/SKILL\.md/.test(r.out), r.out);
 relay(['update', '--force']);
+
+// update merges Relay's changes into a file the user edited; overlapping edits → conflict, file untouched
+{
+	const rel = '.claude/skills/relay-task/SKILL.md';
+	const f = path.join(repo, rel), bf = path.join(repo, '.relay/base', rel), mf = path.join(repo, '.relay/manifest.json');
+	const hash = (t) => crypto.createHash('sha256').update(t).digest('hex').slice(0, 16);
+	const gen = fs.readFileSync(f, 'utf8');
+	check('update keeps a base copy of what it wrote', fs.existsSync(bf) && fs.readFileSync(bf, 'utf8') === gen);
+	const lines = gen.split('\n');
+	const i = lines.findIndex((l, n) => n > 10 && l.trim().length > 20);
+	// Pretend the installed version lacked line i (Relay added it since) and the user added a line at the end.
+	const older = lines.filter((_, n) => n !== i).join('\n');
+	const setOld = (oldText, userText) => {
+		fs.writeFileSync(bf, oldText);
+		const m = JSON.parse(fs.readFileSync(mf, 'utf8')); m.files[rel] = hash(oldText); fs.writeFileSync(mf, JSON.stringify(m));
+		fs.writeFileSync(f, userText);
+	};
+	setOld(older, older + '\nMY OWN RULE\n');
+	r = relay(['update']);
+	const after = fs.readFileSync(f, 'utf8');
+	check('update merges Relay changes into an edited file', /merge\s+\.claude\/skills\/relay-task\/SKILL\.md/.test(r.out) && after.includes('MY OWN RULE') && after.includes(lines[i]), r.out);
+	r = relay(['update']);
+	check('merged file stays merged on the next update', !/write\s+\.claude\/skills\/relay-task/.test(r.out) && fs.readFileSync(f, 'utf8').includes('MY OWN RULE'), r.out);
+	// Conflict: the user changed the very line Relay changed.
+	const oldLine = lines.map((l, n) => (n === i ? 'OLD WORDING' : l)).join('\n');
+	setOld(oldLine, lines.map((l, n) => (n === i ? 'MY WORDING' : l)).join('\n'));
+	r = relay(['update']);
+	check('overlapping edits → conflict, file untouched, new version aside', /conflict \.claude\/skills\/relay-task/.test(r.out) && fs.readFileSync(f, 'utf8').includes('MY WORDING') && fs.existsSync(path.join(repo, '.relay/conflicts', rel)), r.out);
+	fs.rmSync(path.join(repo, '.relay/conflicts'), { recursive: true });
+	relay(['update', '--force']);
+}
 
 // state
 r = relay(['state', 'S-1', 'init', '--title', 'Add greeting', '--agent', 'claude']);
