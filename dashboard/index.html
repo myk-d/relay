@@ -278,7 +278,7 @@ async function tick() {
 	try { const r = await fetch('/api/state'); if (r.ok) { state = await r.json(); render(); } } catch {}
 }
 tick();
-setInterval(() => { if (!document.hidden && !document.getElementById('dlg').open) tick(); else fetch('/api/ping').catch(() => {}); }, 5000);
+setInterval(() => { if (!document.hidden && !document.getElementById('dlg').open) tick(); }, 5000);
 </script>
 </body>
 </html>

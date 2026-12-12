@@ -217,12 +217,12 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		if (pid) for (const p of pid.split('\n')) try { process.kill(Number(p)); } catch {}
 	}
 	{
-		// A page seen recently (a tab left open while the server was down) → a restart doesn't open another tab.
+		// Opened once on this machine → a restart (tab usually still open) doesn't open another.
 		const port = String(47900 + Math.floor(Math.random() * 90));
 		fs.mkdirSync(env.RELAY_DIR, { recursive: true });
-		fs.writeFileSync(path.join(env.RELAY_DIR, 'dashboard.json'), JSON.stringify({ seen: new Date().toISOString() }));
+		fs.writeFileSync(path.join(env.RELAY_DIR, 'dashboard.json'), JSON.stringify({ firstOpened: new Date().toISOString() }));
 		const r = spawnSync('node', [bin, 'dashboard', '--ensure', '--port', port], { cwd: repo, encoding: 'utf8', env });
-		check('restart with a recently open tab opens no new one', /started/.test(r.stdout) && !/opened/.test(r.stdout), r.stdout);
+		check('restart after the first open opens no new tab', /started/.test(r.stdout) && !/opened/.test(r.stdout), r.stdout);
 		const pid = spawnSync('sh', ['-c', `ps -eo pid,args | grep "dashboard --port ${port}" | grep -v grep | awk '{print $1}'`], { encoding: 'utf8' }).stdout.trim();
 		if (pid) for (const p of pid.split('\n')) try { process.kill(Number(p)); } catch {}
 	}

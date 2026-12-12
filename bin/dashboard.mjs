@@ -146,20 +146,14 @@ function probe(port) {
 		req.on('timeout', () => { req.destroy(); resolve(false); });
 	});
 }
-// When a dashboard page was last open (it pings every few seconds, hidden or not). Kept in ~/.relay so it outlives
-// the server: a tab left open while the server was down is still there, so a restart must not open another one.
-const seenFile = () => path.join(relayDir(), 'dashboard.json');
-let lastSeenWrite = 0;
-function markSeen() {
-	const t = Date.now();
-	if (t - lastSeenWrite < 30e3) return;
-	lastSeenWrite = t;
-	try { fs.mkdirSync(relayDir(), { recursive: true }); fs.writeFileSync(seenFile(), JSON.stringify({ seen: new Date(t).toISOString() })); } catch {}
+// The browser is opened automatically only the first time the dashboard starts on this machine. Later restarts
+// (after a reboot, say) leave it to the tab that is usually still open: it reconnects by itself.
+const openedFile = () => path.join(relayDir(), 'dashboard.json');
+function firstOpen() {
+	if (fs.existsSync(openedFile())) return false;
+	try { fs.mkdirSync(relayDir(), { recursive: true }); fs.writeFileSync(openedFile(), JSON.stringify({ firstOpened: new Date().toISOString() })); } catch {}
+	return true;
 }
-function seenWithin(ms) {
-	try { return Date.now() - Date.parse(readJson(seenFile()).seen) < ms; } catch { return false; }
-}
-const SEEN_MS = 24 * 3600e3;
 
 function openBrowser(url) {
 	const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
@@ -175,9 +169,8 @@ export async function ensureDashboard({ port = 4318, open = true } = {}) {
 	for (let i = 0; i < 30; i++) {
 		await new Promise((r) => setTimeout(r, 150));
 		if (await probe(port)) {
-			// A page seen in the last day is most likely still open: it reconnects by itself.
-			if (open && !seenWithin(SEEN_MS)) { openBrowser(url); return `dashboard: started and opened → ${url}`; }
-			return `dashboard: started → ${url} (your open tab reconnects)`;
+			if (open && firstOpen()) { openBrowser(url); return `dashboard: started and opened → ${url}`; }
+			return `dashboard: started → ${url} (an open tab reconnects by itself)`;
 		}
 	}
 	return `dashboard: port ${port} is busy or it did not start — skipped`;
@@ -192,8 +185,6 @@ export function startDashboard({ port = 4318, open = false }) {
 		const url = new URL(req.url, `http://${req.headers.host}`);
 		try {
 			if (url.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', fs.readFileSync(html));
-			if (url.pathname === '/api/ping') { markSeen(); return send(res, 204, 'text/plain', ''); }
-			if (url.pathname === '/api/state') markSeen();
 			if (url.pathname === '/api/state') return send(res, 200, 'application/json', JSON.stringify(buildState()));
 			if (req.method === 'POST' && url.pathname.startsWith('/api/action/')) return action(req, res, url.pathname.slice(12), hosts);
 			// The files of one work item (handoff, plan, gate, reviews…), for the item's tabs.
