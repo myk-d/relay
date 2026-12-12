@@ -95,7 +95,11 @@ A warning about AGENTS.md / CLAUDE.md over ~300 lines → suggest moving rarely 
 
 ## 6. Git
 
-Relay keeps its files out of git through `.git/info/exclude` (unless `git.commitRelayFiles` is true): nothing to commit. Work-item state (`.relay/work/`) is always local.
+Relay's setup is shared through the repo: `.relay/config.json`, `.relay/manifest.json`, `.relay/roles/`, `.relay/workflows/` and the generated skills and agents. Tell the user to commit them, so everyone on the team gets the same setup and only runs `relay update` after a pull. The generated skills run the CLI as `npx -y @mykola-dzoban/relay@<version>`, never through a path on this machine; when everyone has Relay installed globally, set `"cli": "relay"` in the config.
+
+Always local (in `.git/info/exclude`): work-item state (`.relay/work/`), the project map, `.relay/local.json` and `.claude/settings.local.json`.
+
+If the user wants Relay to stay on this machine only, run `init` with `--local-files` (or set `git.commitRelayFiles` to `false`): then everything stays out of git and the skills use this clone's path.
 
 ## 7. Report
 

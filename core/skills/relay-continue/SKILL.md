@@ -3,7 +3,7 @@ name: relay-continue
 description: Resume a Relay work item that this or another agent (Claude Code, Codex, Antigravity…) started — from its handoff and state, without re-reading the tracker or redoing finished steps. Use when the user says "relay-continue <id>", "continue <id>", "resume <id>" or "where did we stop on <id>".
 ---
 
-Continue work item: **$ARGUMENTS** — the ID from the user's message if this shows a literal `$ARGUMENTS`; no ID → run `{{relay.cmd}} list` and ask which one.
+Continue work item: **$ARGUMENTS** — the ID from the user's message if this shows a literal `$ARGUMENTS`; no ID → run `relay list` and ask which one.
 
 **Language:** replies in {{language.replies}}; handoff, commits and code comments in {{language.content}}.
 **CLI:** `{{relay.cmd}}`, shortened to `relay` below; always run the full command. References: [protocol.md](protocol.md), [vcs.md](vcs.md), [tracker.md](tracker.md).

@@ -52,7 +52,17 @@ const bad = generated.filter((f) => /\{\{|\[object Object\]|undefined/.test(fs.r
 check('every generated file fully rendered', !bad.length, bad.join('\n'));
 check('PR always asks', /Before the PR — always ask/.test(fs.readFileSync(path.join(repo, '.claude/skills/relay-task/SKILL.md'), 'utf8')));
 check('Ukrainian replies in skills', fs.readFileSync(path.join(repo, '.claude/skills/relay-task/SKILL.md'), 'utf8').includes('replies to the user in Ukrainian'));
-check('git status stays clean', sh('git', ['status', '--short']).trim() === '', sh('git', ['status', '--short']));
+{
+	// Committed by default: config, manifest and skills show up for git; work state and per-machine files never do.
+	const st = sh('git', ['status', '--short', '-uall']);
+	check('relay files committable, local ones not', /\.relay\/config\.json/.test(st) && /\.relay\/manifest\.json/.test(st) && /\.claude\/skills\/relay-task\/SKILL\.md/.test(st) && !/settings\.local|local\.json|\.relay\/work/.test(st), st);
+	const task = fs.readFileSync(path.join(repo, '.claude/skills/relay-task/SKILL.md'), 'utf8');
+	check('committed skills pin the npm package, no machine path', task.includes('npx -y @mykola-dzoban/relay@') && !task.includes(tmp) && !task.includes(path.dirname(bin)), task.slice(0, 400));
+	sh('git', ['add', '-A']);
+	sh('git', ['commit', '-qm', 'relay setup']);
+	relay(['update']);
+	check('update with nothing new leaves git clean', sh('git', ['status', '--short']).trim() === '', sh('git', ['status', '--short']));
+}
 fs.writeFileSync(path.join(repo, '.claude/skills/relay-task/SKILL.md'), 'hand edit\n');
 r = relay(['update']);
 check('hand-edited file kept', /keep\s+\.claude\/skills\/relay-task\/SKILL\.md/.test(r.out), r.out);
@@ -103,13 +113,10 @@ r = relay(['gate', 'S-1'], wt);
 check('gate fails on failing test (run from worktree)', !r.ok && /^FAIL/.test(r.out), r.out);
 check('advance refused after failed gate', !relay(['state', 'S-1', 'advance']).ok);
 fs.rmSync(path.join(wt, 'broken'));
-fs.mkdirSync(path.join(wt, '.relay'), { recursive: true });
 fs.writeFileSync(path.join(wt, '.relay', 'config.json'), '{}');
-sh('git', ['add', '-f', '.relay/config.json'], wt);
 r = relay(['gate', 'S-1']);
 check('gate fails on protected file', !r.ok && /protected/.test(fs.readFileSync(path.join(repo, '.relay/work/S-1/gate.md'), 'utf8')), r.out);
-sh('git', ['rm', '-q', '--cached', '.relay/config.json'], wt);
-fs.rmSync(path.join(wt, '.relay'), { recursive: true });
+sh('git', ['checkout', '-q', '--', '.relay/config.json'], wt);
 fs.writeFileSync(path.join(wt, 'greet.js'), 'module.exports = () => "hi"\n');
 r = relay(['gate', 'S-1']);
 check('gate passes', r.ok && /^PASS/.test(r.out), r.out + fs.readFileSync(path.join(repo, '.relay/work/S-1/gate.md'), 'utf8'));
@@ -392,11 +399,21 @@ sh('git', ['init', '-q', '-b', 'main'], local);
 fs.writeFileSync(path.join(local, 'platformio.ini'), '[env:app]\n');
 sh('git', ['add', '-A'], local);
 sh('git', ['commit', '-qm', 'init'], local);
-r = relay(['init', '--vcs', 'local', '--agents', 'antigravity'], local);
+r = relay(['init', '--vcs', 'local', '--agents', 'antigravity', '--local-files'], local);
 check('local init: pio build, agents target only', r.ok && /build pio run/.test(r.out) && fs.existsSync(path.join(local, '.agents/skills/relay-task/SKILL.md')) && !fs.existsSync(path.join(local, '.claude')), r.out);
 relay(['state', 'F-1', 'init', '--title', 'blink'], local);
 r = relay(['worktree', 'F-1'], local);
 check('local worktree = main checkout on main', r.ok && /on main/.test(r.out), r.out);
+check('commitRelayFiles false keeps git clean and uses this checkout', sh('git', ['status', '--short'], local).trim() === '' && fs.readFileSync(path.join(local, '.agents/skills/relay-task/SKILL.md'), 'utf8').includes(`node ${bin.replaceAll('\\', '/')}`), sh('git', ['status', '--short'], local));
+{
+	const cf = path.join(local, '.relay/config.json');
+	const c = JSON.parse(fs.readFileSync(cf, 'utf8'));
+	c.git.commitRelayFiles = true;
+	fs.writeFileSync(cf, JSON.stringify(c));
+	relay(['update'], local);
+	const st = sh('git', ['status', '--short', '-uall'], local);
+	check('switching to committed un-hides the files', /\.relay\/config\.json/.test(st) && /\.agents\/skills\/relay-task\/SKILL\.md/.test(st) && !/\.relay\/work/.test(st), st);
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (failures) { console.error(`${failures} check(s) failed`); process.exit(1); }

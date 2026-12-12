@@ -6,7 +6,7 @@ Every Relay skill follows this. It is how work survives a usage limit: any agent
 
 In the main checkout (`git rev-parse --path-format=absolute --git-common-dir`, its parent), local only, never committed:
 
-- `.relay/work/<id>/state.json` — track, phase, status, branch, worktree, lock, gate result. **Only the CLI writes it**: `{{relay.cmd}} state <id> …`. Never edit it by hand; read it with `{{relay.cmd}} state <id> get`.
+- `.relay/work/<id>/state.json` — track, phase, status, branch, worktree, lock, gate result. **Only the CLI writes it**: `relay state <id> …`. Never edit it by hand; read it with `relay state <id> get`.
 - `.relay/work/<id>/handoff.md` — what the next agent needs: summary, context, plan, done, decisions, open questions, next. You write it.
 
 Other files there: `gate.md` (written by `relay gate`), `review-<role>.md` (reviews). Each starts with a one-line verdict or summary: read that line first, the rest only when needed.
@@ -15,13 +15,13 @@ Other files there: `gate.md` (written by `relay gate`), `review-<role>.md` (revi
 
 | When | Command |
 |---|---|
-| start an item | `{{relay.cmd}} state <id> init --title "<title>" --agent <you>` |
-| start or resume work | `{{relay.cmd}} state <id> lock --agent <you>` (refused while another agent's lock is < 30 min old: ask the user, then add `--take`) |
-| a phase is finished | `{{relay.cmd}} state <id> advance --agent <you>` (only to the next phase; leaving `verify` needs a passing gate on the current code) |
-| waiting for the user | `{{relay.cmd}} state <id> status waiting --reason "<question>" --agent <you>` |
-| the user answered | `{{relay.cmd}} state <id> status active --agent <you>` |
-| a milestone worth a line | `{{relay.cmd}} state <id> log "<≤ 120 chars>" --agent <you>` |
-| stopping | `{{relay.cmd}} state <id> unlock --agent <you>` |
+| start an item | `relay state <id> init --title "<title>" --agent <you>` |
+| start or resume work | `relay state <id> lock --agent <you>` (refused while another agent's lock is < 30 min old: ask the user, then add `--take`) |
+| a phase is finished | `relay state <id> advance --agent <you>` (only to the next phase; leaving `verify` needs a passing gate on the current code) |
+| waiting for the user | `relay state <id> status waiting --reason "<question>" --agent <you>` |
+| the user answered | `relay state <id> status active --agent <you>` |
+| a milestone worth a line | `relay state <id> log "<≤ 120 chars>" --agent <you>` |
+| stopping | `relay state <id> unlock --agent <you>` |
 
 `<you>` = your tool: `claude`, `codex`, `antigravity`, `gemini`, `cursor`, `copilot`.
 
@@ -36,4 +36,4 @@ No code, diffs, stack traces or command output in handoff.md: git and the files 
 
 ## Hooks
 
-At four moments run `{{relay.cmd}} hooks <event> <id>`: `start` (item started or resumed), `waiting` (you ask the user), `pr` (PR opened), `done`. It prints `none` or files to follow — the user's own integrations (their tracker, a time log). Read the named section of each and do it; keep what they say private: never copy their names, paths or content into the repo, commits, PRs or handoff.
+At four moments run `relay hooks <event> <id>`: `start` (item started or resumed), `waiting` (you ask the user), `pr` (PR opened), `done`. It prints `none` or files to follow — the user's own integrations (their tracker, a time log). Read the named section of each and do it; keep what they say private: never copy their names, paths or content into the repo, commits, PRs or handoff.

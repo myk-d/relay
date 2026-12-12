@@ -12,7 +12,7 @@ import * as usage from './usage.mjs';
 
 const HOME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(HOME, 'bin', 'relay.mjs');
-const VERSION = JSON.parse(fs.readFileSync(path.join(HOME, 'package.json'), 'utf8')).version;
+const { version: VERSION, name: PKG } = JSON.parse(fs.readFileSync(path.join(HOME, 'package.json'), 'utf8'));
 const slash = (p) => p.split(path.sep).join('/');
 
 // Where each agent reads project skills and (if it has them) subagent definitions.
@@ -118,7 +118,9 @@ function loadConfig(root) {
 	const local = path.join(root, '.relay', 'local.json'); // per-machine settings, never committed
 	const cfg = merge(merge(readJson(path.join(HOME, 'core', 'defaults.json')), readJson(f)), exists(local) ? readJson(local) : {});
 	const repo = path.basename(root);
-	cfg.relay = { version: VERSION, cmd: `node ${slash(BIN)}` };
+	// The generated files name the CLI. Committed for the whole team, they can't hold this machine's path: they pin the
+	// npm package at this version. Kept local, they use this checkout directly (no npx start-up). `cli` overrides both.
+	cfg.relay = { version: VERSION, cmd: cfg.cli || (cfg.git.commitRelayFiles ? `npx -y ${PKG}@${VERSION}` : `node ${slash(BIN)}`) };
 	cfg.repoName = repo;
 	cfg.paths.worktreesAbs = cfg.git.worktrees ? slash(path.resolve(root, expand(cfg.paths.worktrees.replaceAll('{repo}', repo)))) : null;
 	cfg.vcs.pr = cfg.vcs.type !== 'local';
@@ -202,7 +204,7 @@ function plan(root) {
 			const skill = `relay-${w.name}`;
 			if (fs.existsSync(path.join(skillsDir, skill))) { console.log(`  skip   workflow ${w.file}: relay-${w.name} is a core command`); continue; }
 			const desc = (w.description ?? `Project workflow ${w.name}.`).replace(/\n/g, ' ');
-			out.push({ rel: `${t.skills}/${skill}/SKILL.md`, content: banner(`---\nname: ${skill}\ndescription: ${desc}\n---\n\n**Language:** replies in ${cfg.language.replies}. **CLI:** \`${cfg.relay.cmd}\`, shortened to \`relay\`. Agents: [roles](../relay-task/roles).\n\n${render(w.body, ctx)}`) });
+			out.push({ rel: `${t.skills}/${skill}/SKILL.md`, content: banner(`---\nname: ${skill}\ndescription: ${desc}\n---\n\n**Language:** replies in ${cfg.language.replies}. **CLI:** \`${cfg.relay.cmd}\`, written \`relay\` below: always run the full command. Agents: [roles](../relay-task/roles).\n\n${render(w.body, ctx)}`) });
 			for (const shared of ['protocol', 'tracks']) out.push({ rel: `${t.skills}/${skill}/${shared}.md`, content: render(fs.readFileSync(path.join(HOME, 'core', 'shared', `${shared}.md`), 'utf8'), ctx) });
 			out.push({ rel: `${t.skills}/${skill}/tracker.md`, content: render(fs.readFileSync(path.join(HOME, 'adapters', 'trackers', cfg.tracker.type, 'tracker.md'), 'utf8'), ctx) });
 			out.push({ rel: `${t.skills}/${skill}/vcs.md`, content: render(fs.readFileSync(path.join(HOME, 'adapters', 'vcs', cfg.vcs.type, 'vcs.md'), 'utf8'), ctx) });
@@ -274,7 +276,8 @@ function cmdUpdate(args) {
 		}
 	}
 	if (!args['dry-run']) {
-		writeJson(mf, next);
+		// Unchanged files and version → keep the manifest as it is, so a committed one doesn't change on every update.
+		if (manifest.relay !== next.relay || JSON.stringify(manifest.files) !== JSON.stringify(next.files)) writeJson(mf, next);
 		addExcludes(root, cfg, out.map((o) => o.rel));
 		if (cfg.agents.includes('claude')) { installContextHook(root, cfg); addExcludes(root, cfg, ['.claude/settings.local.json'], true); }
 	}
@@ -313,13 +316,22 @@ async function cmdContextCheck() {
 	if (ctx > limit) console.log(JSON.stringify({ systemMessage: `Relay: this session carries ${kfmt(ctx)} tokens of context; every reply re-reads all of it. Cheaper: /clear, then relay-continue <id> for the item you're on.` }));
 }
 
-// Work-item state is always local. Generated files and the config stay out of git unless git.commitRelayFiles is true.
+// Work-item state and per-machine files are always local. The config, manifest and generated files are committed so the
+// whole team shares one setup, unless git.commitRelayFiles is false.
 function addExcludes(root, cfg, rels, always = false) {
 	const common = tryGit(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
 	if (!common) return;
 	const f = path.join(common, 'info', 'exclude');
-	const cur = exists(f) ? fs.readFileSync(f, 'utf8') : '';
-	const dirs = new Set(['/.relay/work/', '/.relay/map/', '/.relay/manifest.json', '/.relay/local.json']);
+	let cur = exists(f) ? fs.readFileSync(f, 'utf8') : '';
+	const dirs = new Set(['/.relay/work/', '/.relay/map/', '/.relay/local.json']);
+	if (!cfg.git.commitRelayFiles) dirs.add('/.relay/manifest.json');
+	if (!always && cfg.git.commitRelayFiles) {
+		// Switched to committing: drop the lines an earlier local setup added, or git would keep hiding the files.
+		const ours = (l) => l === '/.relay/' || l === '/.relay/manifest.json' || rels.some((r) => l === `/${r}` || `/${r}`.startsWith(l.endsWith('/') ? l : `${l}/`));
+		const kept = cur.split(/\r?\n/).filter((l) => !ours(l));
+		const cleaned = kept.filter((l, i) => !(l === '# relay (local, not committed)' && (i + 1 >= kept.length || !kept[i + 1].startsWith('/')))).join('\n');
+		if (cleaned !== cur.replace(/\n$/, '') && cleaned + '\n' !== cur) { cur = cleaned.replace(/\n*$/, '\n'); write(f, cur); }
+	}
 	if (always) for (const r of rels) dirs.add(`/${r}`);
 	else if (!cfg.git.commitRelayFiles) {
 		dirs.add('/.relay/');
@@ -391,7 +403,7 @@ function cmdInit(args) {
 		language: { replies: args.replies ?? 'English', content: args.content ?? 'English' },
 		tracker: trackers[tracker](),
 		vcs: vcses[vcs](),
-		git: { base, worktrees: vcs !== 'local' },
+		git: { base, worktrees: vcs !== 'local', ...(args['local-files'] ? { commitRelayFiles: false } : {}) },
 		checks: detectChecks(root),
 	};
 	for (const a of cfg.agents) if (!AGENT_TARGET[a]) die(`unknown agent "${a}". Known: ${Object.keys(AGENT_TARGET).join(', ')}`);
@@ -664,7 +676,10 @@ function cmdMap(args) {
 	const m = readJson(mf);
 	if (!m.commit) return console.log('missing — map.json has no commit; finish the relay-map skill with `relay map stamp`');
 	if (tryGit(root, ['cat-file', '-e', `${m.commit}^{commit}`]) === null) return console.log(`stale: all; the map's commit ${m.commit.slice(0, 8)} is gone`);
-	const changed = (tryGit(root, ['diff', '--name-only', m.commit, 'HEAD']) ?? '').split('\n').filter(Boolean);
+	// Relay's own committed files (config, manifest, generated skills) say nothing about the code.
+	let gen = {};
+	try { gen = readJson(path.join(root, '.relay', 'manifest.json')).files ?? {}; } catch {}
+	const changed = (tryGit(root, ['diff', '--name-only', m.commit, 'HEAD']) ?? '').split('\n').filter((f) => f && !f.startsWith('.relay/') && !gen[f] && !/(^|\/)(skills\/relay-[^/]+\/|agents\/relay-[^/]+\.md$)/.test(f));
 	if (!changed.length) return console.log(`fresh — ${m.modules.length} modules at ${m.commit.slice(0, 8)}`);
 	const hit = new Set();
 	let outside = 0;
