@@ -84,13 +84,15 @@ It is stored in `~/.relay/integrations/` and enabled for this project in `.relay
 | Azure Repos or Boards | `az account show` and `az extension show -n azure-devops` | install Azure CLI + `az extension add -n azure-devops`, then `az login` |
 | Jira | a Jira MCP connector, or `jira me` | the user installs `jira-cli` and runs `jira init`, or connects Atlassian in their agent |
 | Linear | a Linear MCP connector | the user connects Linear in their agent |
-| everything | `git --version`, `node --version` (≥ 18) | install |
+| everything | `git --version`, `node --version` (≥ 20) | install |
 
 ## 5. Check
 
 ```bash
 node <relay>/bin/relay.mjs doctor
 ```
+
+Each line is ✓, ⚠ or ✗, and every ⚠ and ✗ says what to do: a CLI to install, a sign-in the user runs themselves (`gh auth login`…), an npm script missing from a gate command, files to regenerate (`relay update`). Fix the ✗ lines before the first task; `doctor` exits 1 while any is left.
 
 A warning about AGENTS.md / CLAUDE.md over ~300 lines → suggest moving rarely needed parts into docs and linking them: those files are read on every turn.
 
