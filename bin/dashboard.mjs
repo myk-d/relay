@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import * as usage from './usage.mjs';
 
@@ -100,7 +101,7 @@ const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': 
 
 // ---------- actions ----------
 // Same-origin only (Host above, Origin here, JSON body). State changes go through the CLI, which is the only writer of state.json.
-const BIN = path.join(path.dirname(new URL(import.meta.url).pathname), 'relay.mjs');
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'relay.mjs');
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function body(req) {
 	return new Promise((resolve, reject) => {
@@ -165,8 +166,9 @@ function openBrowser(url) {
 export async function ensureDashboard({ port = 4318, open = true } = {}) {
 	const url = `http://localhost:${port}`;
 	if (await probe(port)) return `dashboard: already running → ${url}`;
-	spawn(process.execPath, [BIN, 'dashboard', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-	for (let i = 0; i < 30; i++) {
+	// From the home folder: a long-lived process must not hold a project folder (Windows can't delete or move it then).
+	spawn(process.execPath, [BIN, 'dashboard', '--port', String(port)], { cwd: os.homedir(), detached: true, stdio: 'ignore', windowsHide: true }).unref();
+	for (let i = 0; i < 60; i++) {
 		await new Promise((r) => setTimeout(r, 150));
 		if (await probe(port)) {
 			if (open && firstOpen()) { openBrowser(url); return `dashboard: started and opened → ${url}`; }
@@ -177,7 +179,7 @@ export async function ensureDashboard({ port = 4318, open = true } = {}) {
 }
 
 export function startDashboard({ port = 4318, open = false }) {
-	const html = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'dashboard', 'index.html');
+	const html = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dashboard', 'index.html');
 	const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 	const server = http.createServer((req, res) => {
 		// Only pages from this host may read it (no DNS rebinding from other sites).
@@ -216,6 +218,7 @@ export function startDashboard({ port = 4318, open = false }) {
 	server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `relay: port ${port} is busy — already running? (--port N)` : `relay: ${e.message}`); process.exit(1); });
 	server.listen(port, '127.0.0.1', () => {
 		const url = `http://localhost:${port}`;
+		try { fs.mkdirSync(relayDir(), { recursive: true }); fs.writeFileSync(path.join(relayDir(), `dashboard-${port}.pid`), String(process.pid)); } catch {}
 		console.log(`relay dashboard → ${url}  (${Object.keys(registry()).length} project(s); Ctrl+C to stop)`);
 		if (open) {
 			const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
