@@ -276,7 +276,7 @@ function cmdUpdate(args) {
 			fs.rmSync(path.join(root, rel));
 			console.log(`  remove ${rel}`);
 			// Drop folders left empty (a removed workflow's skill folder).
-			for (let d = path.dirname(path.join(root, rel)); d.startsWith(root + path.sep) && fs.readdirSync(d).length === 0; d = path.dirname(d)) fs.rmdirSync(d);
+			for (let d = path.dirname(path.resolve(root, rel)); d.startsWith(path.resolve(root) + path.sep) && fs.readdirSync(d).length === 0; d = path.dirname(d)) fs.rmdirSync(d);
 		}
 	}
 	if (!args['dry-run']) {
@@ -815,7 +815,8 @@ function sizeOf(root, out) {
 // From Claude Code transcripts of this project and its worktrees: skills loaded, files read more than once in a session.
 function sessionStats(root, cfg, since) {
 	const dir = process.env.RELAY_CLAUDE_PROJECTS ?? path.join(os.homedir(), '.claude', 'projects');
-	const keys = [root, cfg.paths.worktreesAbs].filter(Boolean).map((p) => slash(path.resolve(p)).replace(/[^A-Za-z0-9]/g, '-'));
+	const realp = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+	const keys = [...new Set([root, cfg.paths.worktreesAbs].filter(Boolean).flatMap((p) => [path.resolve(p), realp(p)]).map((p) => slash(p).replace(/[^A-Za-z0-9]/g, '-')))];
 	const res = { sessions: 0, loads: {}, rereads: {}, startCtx: [] };
 	let folders = [];
 	try { folders = fs.readdirSync(dir).filter((f) => keys.some((k) => f === k || f.startsWith(k + '-'))); } catch { return res; }

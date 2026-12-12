@@ -6,7 +6,10 @@ import path from 'node:path';
 
 const transcripts = () => process.env.RELAY_CLAUDE_PROJECTS ?? path.join(os.homedir(), '.claude', 'projects');
 const cache = new Map(); // file -> { offset, rest, events }
-export const norm = (p) => (p ? path.resolve(p).split(path.sep).join('/').replace(/\/$/, '') : '');
+// Real path where it exists (macOS /var → /private/var, Windows short names), so git's paths and the cwd in transcripts match.
+const reals = new Map();
+const real = (p) => { if (!reals.has(p)) { let r; try { r = fs.realpathSync.native(p); } catch { r = path.resolve(p); } reals.set(p, r); } return reals.get(p); };
+export const norm = (p) => (p ? real(p).split(path.sep).join('/').replace(/\/$/, '') : '');
 const under = (p, dir) => !!dir && (p === dir || p.startsWith(dir + '/'));
 
 function walk(dir, since, out) {
@@ -102,15 +105,16 @@ export function strength(st, root) {
 // Context size of the Claude Code session working in this folder right now (newest transcript touched in the last 10 min).
 // Each step re-reads the whole context, so a long session makes every step of an item expensive.
 export function liveContext(root) {
-	const dir = path.join(transcripts(), norm(root).replace(/[^A-Za-z0-9]/g, '-'));
+	// Claude Code names the folder after the path it was started in, which may be the real path or not.
 	let newest = null;
-	try {
+	for (const key of new Set([path.resolve(root), real(root), process.cwd()].map((p) => p.replace(/[^A-Za-z0-9]/g, '-')))) try {
+		const dir = path.join(transcripts(), key);
 		for (const f of fs.readdirSync(dir)) {
 			if (!f.endsWith('.jsonl')) continue;
 			const m = fs.statSync(path.join(dir, f)).mtimeMs;
 			if (!newest || m > newest.m) newest = { f: path.join(dir, f), m };
 		}
-	} catch { return 0; }
+	} catch {}
 	if (!newest || Date.now() - newest.m > 10 * 60e3) return 0;
 	return transcriptContext(newest.f);
 }

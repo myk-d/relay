@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import * as usage from './usage.mjs';
 
@@ -100,7 +101,7 @@ const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': 
 
 // ---------- actions ----------
 // Same-origin only (Host above, Origin here, JSON body). State changes go through the CLI, which is the only writer of state.json.
-const BIN = path.join(path.dirname(new URL(import.meta.url).pathname), 'relay.mjs');
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'relay.mjs');
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function body(req) {
 	return new Promise((resolve, reject) => {
@@ -166,7 +167,7 @@ export async function ensureDashboard({ port = 4318, open = true } = {}) {
 	const url = `http://localhost:${port}`;
 	if (await probe(port)) return `dashboard: already running → ${url}`;
 	spawn(process.execPath, [BIN, 'dashboard', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-	for (let i = 0; i < 30; i++) {
+	for (let i = 0; i < 60; i++) {
 		await new Promise((r) => setTimeout(r, 150));
 		if (await probe(port)) {
 			if (open && firstOpen()) { openBrowser(url); return `dashboard: started and opened → ${url}`; }
@@ -177,7 +178,7 @@ export async function ensureDashboard({ port = 4318, open = true } = {}) {
 }
 
 export function startDashboard({ port = 4318, open = false }) {
-	const html = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'dashboard', 'index.html');
+	const html = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dashboard', 'index.html');
 	const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 	const server = http.createServer((req, res) => {
 		// Only pages from this host may read it (no DNS rebinding from other sites).

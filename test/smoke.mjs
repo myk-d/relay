@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const home = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bin = path.join(home, 'bin', 'relay.mjs');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-smoke-'));
+// Real path: macOS /var is a link to /private/var and Windows temp has short names; git reports the real one.
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'relay-smoke-')));
 const repo = path.join(tmp, 'app');
 fs.mkdirSync(repo);
 const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', RELAY_DIR: path.join(tmp, 'relay-home'), RELAY_INTEGRATIONS: path.join(tmp, 'integrations'), RELAY_CLAUDE_PROJECTS: path.join(tmp, 'claude-projects'), RELAY_NO_DASHBOARD: '1' };
