@@ -828,26 +828,38 @@ function cmdStats(args) {
 function cmdReport(args) {
 	const root = mainCheckout(process.cwd());
 	const dir = path.join(root, '.relay', 'work');
-	let items = exists(dir) ? fs.readdirSync(dir).filter((d) => exists(path.join(dir, d, 'state.json'))).map((d) => readJson(path.join(dir, d, 'state.json'))) : [];
+	const all = exists(dir) ? fs.readdirSync(dir).filter((d) => exists(path.join(dir, d, 'state.json'))).map((d) => readJson(path.join(dir, d, 'state.json'))) : [];
+	let items = all;
 	if (args.feature) items = items.filter((s) => s.feature === args.feature || s.id === args.feature);
 	if (args.since) items = items.filter((s) => (s.created ?? '') >= args.since);
 	if (!items.length) return console.log('no items');
 	items.sort((a, b) => (a.created ?? '').localeCompare(b.created ?? ''));
 	const k = usage.kfmt;
 	const events = usage.readUsage(Math.min(...items.map((s) => Date.parse(s.created) || Date.now())));
+	// Each event goes to the items it belongs to most closely (own worktree over a shared window), split evenly between them,
+	// so items worked on side by side in one session (relay-run) don't each count the whole session.
+	const strengths = all.map((s) => [s.id, usage.strength(s, root)]);
+	const share = new Map(items.map((s) => [s.id, usage.zero()]));
+	for (const ev of events) {
+		const hits = strengths.map(([id, f]) => [id, f(ev)]).filter(([, v]) => v > 0);
+		if (!hits.length) continue;
+		const best = Math.max(...hits.map(([, v]) => v));
+		const owners = hits.filter(([, v]) => v === best).map(([id]) => id);
+		for (const id of owners) if (share.has(id)) usage.addShare(share.get(id), ev, 1 / owners.length);
+	}
 	const hours = (a, b) => { if (!a || !b) return '—'; const m = (Date.parse(b) - Date.parse(a)) / 6e4; return m < 90 ? `${Math.round(m)}m` : `${(m / 60).toFixed(1)}h`; };
 	const rows = items.map((s) => {
 		const h = s.history ?? [];
 		const done = h.find((x) => /^phase done|^status done|^split/.test(x.event))?.at;
 		// Time counts from when an agent picked it up, not from when it was planned.
 		const begun = h.find((x) => /^(lock|status active)/.test(x.event))?.at ?? s.created;
-		const u = events.filter(usage.matcher(s, root)).reduce(usage.add, usage.zero());
+		const u = share.get(s.id);
 		return {
 			id: s.id, track: s.track, status: s.status, time: hours(begun, done ?? (s.status === 'done' ? s.updated : null)),
 			gateFails: h.filter((x) => /^gate fail/.test(x.event)).length,
 			waits: h.filter((x) => /^status (waiting|blocked)/.test(x.event)).length,
 			agents: [...new Set([...h.map((x) => x.agent), s.lastAgent].filter((a) => a && !['cli', 'user'].includes(a)))].join('+') || '—',
-			io: u.input + u.output, cache: u.cacheRead, title: s.title,
+			io: Math.round(u.input + u.output), cache: Math.round(u.cacheRead), title: s.title,
 		};
 	});
 	if (args.json) return console.log(JSON.stringify(rows, null, 2));

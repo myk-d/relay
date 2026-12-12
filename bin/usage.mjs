@@ -61,6 +61,10 @@ export function readUsage(since) {
 	return events;
 }
 
+// An event shared by several items (their work overlapped in one session) counts a share to each.
+export function addShare(acc, ev, share) {
+	return add(acc, { ...ev, input: ev.input * share, output: ev.output * share, cacheRead: ev.cacheRead * share });
+}
 export const zero = () => ({ input: 0, output: 0, cacheRead: 0, byModel: {} });
 export function add(acc, ev) {
 	acc.input += ev.input; acc.output += ev.output; acc.cacheRead += ev.cacheRead;
@@ -71,6 +75,11 @@ export function add(acc, ev) {
 
 // Does this message belong to the item? Its worktree, its own branch, or the main checkout while Claude held the item.
 export function matcher(st, root) {
+	const s = strength(st, root);
+	return (ev) => s(ev) > 0;
+}
+// 2 = the item's own worktree or branch, 1 = the main checkout while the item was being worked on, 0 = not this item.
+export function strength(st, root) {
 	const r = norm(root);
 	const wt = st.worktree && norm(st.worktree) !== r ? norm(st.worktree) : '';
 	const base = (st.base ?? '').replace(/^[^/]+\//, '');
@@ -87,7 +96,7 @@ export function matcher(st, root) {
 	}
 	if (open) windows.push([open, Infinity]);
 	const created = Date.parse(st.created) || 0;
-	return (ev) => ev.t >= created && ((wt && under(ev.cwd, wt)) || (ownBranch && ev.branch === ownBranch) || (under(ev.cwd, r) && windows.some(([a, b]) => ev.t >= a && ev.t <= b)));
+	return (ev) => (ev.t < created ? 0 : (wt && under(ev.cwd, wt)) || (ownBranch && ev.branch === ownBranch) ? 2 : under(ev.cwd, r) && windows.some(([a, b]) => ev.t >= a && ev.t <= b) ? 1 : 0);
 }
 
 // Context size of the Claude Code session working in this folder right now (newest transcript touched in the last 10 min).
