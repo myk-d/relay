@@ -42,21 +42,19 @@ Roles are run as [phases/running-roles.md](phases/running-roles.md) says.
 
 Plan in ≤ 15 lines: AC, approach, files, tests to add, risks, open questions → handoff `Plan`. {{#ask.plan}}Show the plan and **wait for the user's "yes"** (`relay state <id> status waiting --reason "plan approval"`); changes → show it again. After "yes": `relay state <id> status active`, then{{/ask.plan}}{{^ask.plan}}Show it in a few lines and go on, unless it has open questions. Then{{/ask.plan}} `relay state <id> advance` (→ `build`).
 
-## 4. Build — phase `build`
+## 4–5. Build and gate — phases `build`, `verify`
 
-1. `relay worktree <id> --slug "<2-4 words>"` → branch and worktree (it copies local config files without printing them){{#each worktreeSetup}}; then: {{.}}{{/each}}. Work only inside the worktree it prints: absolute paths, `git -C <worktree>`.
-2. **Tests first:** for each AC write or extend a test that fails without the change (a bug → a regression test). Pure markup/CSS may skip, with the reason in the handoff.
-3. Implement. Keep to the item's scope, match the surrounding style, no unrelated reformatting.
-4. Checkpoint after each finished chunk. Done → `relay state <id> advance` (→ `verify`).
-
+{{#delegated}}The plan's open questions are answered first: the builder can't ask, so settle them with the user at the plan checkpoint. Then launch the `relay-builder` subagent with `Item <id>. Slug <2-4 words>.` It makes the worktree, writes the tests and the code and runs the gate in a fresh context, so this session stays small. Read only its reply (≤ 8 lines), not its files or diff. It stopped on a `WAITING:` question → ask the user, write the answer under `ANSWER (…, from the user):` in the handoff's `Next`, `relay state <id> status active`, and send the answer to the same builder (continue it by its agent ID, e.g. SendMessage) so it goes on with what it already read; start a new one only when that isn't possible. Gate red after its fixes → the item is `blocked`: tell the user. Fixes later (review findings, the user's changes) → send them to the same builder the same way (`Fix: <what, or the review file>`); a new one only when that isn't possible.
+{{/delegated}}{{^delegated}}Follow [phases/build.md](phases/build.md).
+{{/delegated}}
 ## 5. Verify — phase `verify`
 
-1. `relay gate <id>` → one line, and on FAIL the error lines; details in `.relay/work/<id>/gate.md`. FAIL → start from the printed errors (open gate.md only if they are not enough), fix, run it again. After {{fixAttempts}} failed fixes, stop: `relay state <id> status blocked --reason "<what fails>"` and tell the user. Reviewers never run on a red gate.
+1. The gate is green (step 4–5 above). Reviewers never run on a red gate.
 2. **Reviews** (roles, [phases/running-roles.md](phases/running-roles.md)):
    - `reviewer` — when the item has risky signals or the user asks; otherwise by `review.code` = `{{review.code}}` (`always` → run; `risky` → offer it in the summary; `ask` → ask);
    - `security` — risky signals on auth, secrets, rules, dependencies, or the user asks;
    - `data` — migrations, schemas or queries changed.
-   Blocker or Major findings → fix, gate again.
+   Blocker or Major findings → fix{{#delegated}} (through `relay-builder`){{/delegated}}, gate again.
 3. **qa** writes the scenarios; UI or device checks are done by the user in the running app or on the device (you never start, stop or flash): give them the manual steps and wait for the result.
 4. Gate PASS on the current code → `relay state <id> advance` (→ `ship`). The CLI refuses if the code changed after the last gate run.
 
@@ -66,7 +64,7 @@ Plan in ≤ 15 lines: AC, approach, files, tests to add, risks, open questions �
 2. **Commit — checkpoint `commit: {{checkpoints.commit}}`:** commit message(s): {{git.commit}}. {{#ask.commit}}Ask before committing.{{/ask.commit}}{{^ask.commit}}Commit without asking.{{/ask.commit}}
 {{#vcs.pr}}3. **Before the PR — always ask**, whatever the settings. Offer: open the PR now · look at it in the running app first · a code review first · the user checks the code themselves · leave the branch as it is. Anything that changes code → back to the gate. On "open the PR": push the branch and open a {{#vcs.draft}}draft {{/vcs.draft}}PR into `{{git.base}}` as [vcs.md](vcs.md) says, `relay state <id> set pr=<url>`, update the item as [tracker.md](tracker.md) says, `relay hooks pr <id>`.
 {{/vcs.pr}}{{^vcs.pr}}3. Local flow: commit on the current branch; push only if the user asks.
-{{/vcs.pr}}4. `relay state <id> advance` (→ `done`), `relay hooks done <id>`. Rewrite the handoff's `Summary` (what shipped, PR) and `Next` ("merge is the user's; nothing else open" or what is left) — the dashboard shows them. `relay cost <id>` (one line for the user), and what's next (merging is theirs). Then suggest `/clear` before the next item: a fresh session is the cheapest start.
+{{/vcs.pr}}4. `relay state <id> advance` (→ `done`), `relay hooks done <id>`. Rewrite the handoff's `Summary` (what shipped, PR) and `Next` ("merge is the user's; nothing else open" or what is left) — the dashboard shows them. `relay cost <id>` (one line for the user), and what's next (merging is theirs). {{^delegated}}Then suggest `/clear` before the next item: a fresh session is the cheapest start.{{/delegated}}
 
 ## When the limit runs out
 

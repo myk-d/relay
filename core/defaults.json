@@ -123,5 +123,6 @@
 		}
 	},
 	"roles": {},
+	"taskSubagent": true,
 	"contextWarn": 150000
 }
