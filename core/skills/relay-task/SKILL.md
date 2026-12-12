@@ -55,7 +55,7 @@ Plan in ≤ 15 lines: AC, approach, files, tests to add, risks, open questions �
    - `security` — risky signals on auth, secrets, rules, dependencies, or the user asks;
    - `data` — migrations, schemas or queries changed.
    Blocker or Major findings → fix{{#delegated}} (through `relay-builder`){{/delegated}}, gate again.
-3. **qa** writes the scenarios{{#delegated}} (the builder already wrote `qa.md` for what its tests cover: run `qa` only when the change has a UI or device side to check by hand){{/delegated}}; UI or device checks are done by the user in the running app or on the device (you never start, stop or flash): give them the manual steps and wait for the result.
+3. **qa** hunts for bugs in unusual cases: it writes and runs edge-case tests and lists manual steps; failing cases → fix{{#delegated}} (through `relay-builder`){{/delegated}}, gate again; UI or device checks are done by the user in the running app or on the device (you never start, stop or flash): give them the manual steps and wait for the result.
 4. Gate PASS on the current code → `relay state <id> advance` (→ `ship`). The CLI refuses if the code changed after the last gate run.
 
 ## 6. Ship — phase `ship`

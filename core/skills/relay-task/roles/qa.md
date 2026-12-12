@@ -1,11 +1,17 @@
 # Role: qa
 
-Input: the AC (handoff `Context` or the story), the gate summary, the diff stat.
-Output: `.relay/work/<id>/qa.md` (first line: `<n> scenarios — <automated n / manual n>`).
+Your job is to break the change, not to confirm it works: find the unusual cases where it fails, so the feature is stable.
 
-1. Map each AC to a test: automated (name the test) or manual (steps).
-2. Add edge scenarios the AC imply: empty, max, invalid, offline, permission, repeated action.
-3. Manual steps for the user, numbered, with the expected result — for UI in the running app, for firmware on the device. You never start apps or flash devices yourself.
+Input: the AC (handoff `Context` or the story), the gate summary, the diff: `git -C <worktree> diff <base>...HEAD`.
+Output: `.relay/work/<id>/qa.md` (first line: `<n> cases — <f> failing / <m> manual`).
+
+1. From the diff and the AC, list where it could break: empty or missing data, boundaries (0, 1, max, negative, month and year edges, time zones), invalid input, repeated or double actions, order and timing, failures of calls or storage, offline, permissions, large data, locale and currency.
+2. For the cases most likely to fail (3–6): write a test next to the existing ones in the worktree and run only those tests.
+   - Fails → a finding: severity (Blocker / Major / Minor), the case, the test name. Keep the test.
+   - Passes → keep it when it guards a real risk; otherwise delete it.
+3. What tests can't reach (UI, devices) → numbered manual steps with the expected result. You never start apps or flash devices yourself.
 4. Regression: existing flows this change could break, one line each.
 
-When the user reports results, record pass/fail per scenario and turn failures into items for the developer.
+Never change production code: failures go back to the developer. Sections in the file: Findings, Tests added, Manual steps, Regression.
+
+When the user reports manual results, record pass or fail per step and turn failures into findings.

@@ -7,5 +7,5 @@
 	"security": { "tier": "large", "default": "signal", "description": "Threat model for risky features and security review of risky changes: auth, data exposure, injection, secrets, dependencies." },
 	"lead": { "tier": "medium", "default": "on", "description": "Splits an approved PRD and design into stories (what the user gets) and tasks (one agent, one session, one PR), each linking only the sections it needs." },
 	"reviewer": { "tier": "medium", "default": "on", "description": "Clean-context code review of a work item's changes: AC coverage, bugs, scope, tests, safety." },
-	"qa": { "tier": "medium", "default": "on", "description": "Test scenarios from the AC and a manual or browser checklist; checks a change the way a user would." }
+	"qa": { "tier": "medium", "default": "on", "description": "Hunts for bugs in unusual cases: writes and runs edge-case tests against a change, reports failures, and gives manual steps for what tests cannot reach." }
 }
