@@ -156,7 +156,10 @@ function loadState(root, id) {
 }
 function saveState(root, st, event, agent) {
 	st.updated = now();
-	if (event) st.history.push({ at: st.updated, agent: agent ?? st.lock?.agent ?? 'cli', event });
+	// Skills often call the CLI without --agent, and waiting drops the lock: fall back to the last agent that worked on it.
+	const who = agent ?? st.lock?.agent ?? st.lastAgent ?? 'cli';
+	if (!['cli', 'user'].includes(who)) st.lastAgent = who;
+	if (event) st.history.push({ at: st.updated, agent: who, event });
 	if (st.history.length > 200) st.history = st.history.slice(-200);
 	writeJson(stateFile(root, st.id), st);
 }
@@ -418,7 +421,7 @@ function cmdState(args) {
 		const phase = args.phase ?? TRACKS[track][0];
 		if (!TRACKS[track].includes(phase) || phase === 'done') die(`phase "${phase}" is not on track ${track} (${TRACKS[track].join(', ')})`);
 		const st = { id, title: args.title ?? '', track, phase, status: args.ready ? 'ready' : 'active', base: `${cfg.git.remote}/${cfg.git.base}`, branch: null, worktree: null, feature: args.feature ?? null, parent: args.parent ?? null, children: [], lock: agent && !args.ready ? { agent, at: now() } : null, gate: null, signals: null, created: now(), updated: null, history: [] };
-		saveState(root, st, 'init', agent);
+		saveState(root, st, args.ready ? 'init ready' : 'init', agent);
 		const hf = path.join(workDir(root, id), 'handoff.md');
 		if (!exists(hf)) write(hf, render(fs.readFileSync(path.join(HOME, 'core', 'shared', 'handoff.md'), 'utf8'), { id, title: st.title }));
 		return print(st, args);
@@ -700,16 +703,18 @@ function cmdReport(args) {
 	items.sort((a, b) => (a.created ?? '').localeCompare(b.created ?? ''));
 	const k = usage.kfmt;
 	const events = usage.readUsage(Math.min(...items.map((s) => Date.parse(s.created) || Date.now())));
-	const hours = (a, b) => (a && b ? `${((Date.parse(b) - Date.parse(a)) / 36e5).toFixed(1)}h` : '—');
+	const hours = (a, b) => { if (!a || !b) return '—'; const m = (Date.parse(b) - Date.parse(a)) / 6e4; return m < 90 ? `${Math.round(m)}m` : `${(m / 60).toFixed(1)}h`; };
 	const rows = items.map((s) => {
 		const h = s.history ?? [];
 		const done = h.find((x) => /^phase done|^status done|^split/.test(x.event))?.at;
+		// Time counts from when an agent picked it up, not from when it was planned.
+		const begun = h.find((x) => /^(lock|status active)/.test(x.event))?.at ?? s.created;
 		const u = events.filter(usage.matcher(s, root)).reduce(usage.add, usage.zero());
 		return {
-			id: s.id, track: s.track, status: s.status, time: hours(s.created, done ?? (s.status === 'done' ? s.updated : null)),
+			id: s.id, track: s.track, status: s.status, time: hours(begun, done ?? (s.status === 'done' ? s.updated : null)),
 			gateFails: h.filter((x) => /^gate fail/.test(x.event)).length,
 			waits: h.filter((x) => /^status (waiting|blocked)/.test(x.event)).length,
-			agents: [...new Set(h.map((x) => x.agent).filter((a) => a && !['cli', 'user'].includes(a)))].join('+') || '—',
+			agents: [...new Set([...h.map((x) => x.agent), s.lastAgent].filter((a) => a && !['cli', 'user'].includes(a)))].join('+') || '—',
 			io: u.input + u.output, cache: u.cacheRead, title: s.title,
 		};
 	});
