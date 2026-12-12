@@ -84,10 +84,18 @@ check('track standard on size', r.out.startsWith('standard'), r.out);
 // worktree + gate
 r = relay(['state', 'S-1', 'advance', '--agent', 'claude']);
 check('advance plan → build', r.ok && /build/.test(r.out), r.out);
+// Many untracked files (an installed node_modules) must not stop the local files from being copied.
+{
+	fs.appendFileSync(path.join(repo, '.git/info/exclude'), '\nnode_modules/\n');
+	const nm = path.join(repo, 'node_modules', 'pkg');
+	fs.mkdirSync(nm, { recursive: true });
+	for (let i = 0; i < 16000; i++) fs.writeFileSync(path.join(nm, `${String(i).padStart(5, '0')}-${'x'.repeat(190)}.js`), '');
+}
 r = relay(['worktree', 'S-1', '--slug', 'add greeting']);
 const wt = path.join(tmp, 'app-worktrees', 'S-1');
 check('worktree created', r.ok && fs.existsSync(wt), r.out);
 check('local file copied into worktree', fs.existsSync(path.join(wt, '.env')) && /1 local file/.test(r.out), r.out);
+fs.rmSync(path.join(repo, 'node_modules'), { recursive: true, force: true });
 check('branch from pattern', sh('git', ['branch', '--show-current'], wt).trim() === 'feature/s-1-add-greeting');
 relay(['state', 'S-1', 'advance']);
 fs.writeFileSync(path.join(wt, 'broken'), '1');
