@@ -124,6 +124,19 @@ relay(['update', '--force']);
 	relay(['update', '--force']);
 }
 
+// doctor: names each problem with what to do, exit 1 when work is blocked
+{
+	const cf = path.join(repo, '.relay', 'config.json');
+	const saved = fs.readFileSync(cf, 'utf8');
+	const c = JSON.parse(saved); c.checks.build = 'npm run nope'; fs.writeFileSync(cf, JSON.stringify(c));
+	const gone = path.join(repo, '.claude/skills/relay-task/SKILL.md');
+	fs.rmSync(gone);
+	const d = spawnSync('node', [bin, 'doctor'], { cwd: repo, encoding: 'utf8', env });
+	check('doctor flags a missing npm script and missing generated files', d.status === 1 && /✗ checks\.build: npm run nope — npm script "nope" missing/.test(d.stdout) && /missing 1 — relay update/.test(d.stdout) && /✓ node/.test(d.stdout), d.stdout + d.stderr);
+	fs.writeFileSync(cf, saved);
+	relay(['update']);
+}
+
 // state
 r = relay(['state', 'S-1', 'init', '--title', 'Add greeting', '--agent', 'claude']);
 check('state init', r.ok && /S-1 — Add greeting/.test(r.out), r.out);

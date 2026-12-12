@@ -1102,7 +1102,7 @@ function cmdMigrate(args) {
 	const fchk = fc.checks ?? {};
 	// factory trimmed output with `| tail`; the gate keeps the output itself, and a pipe would hide a failing exit code.
 	const cleanCheck = (c) => (c ?? '').replace(/\s*2>&1\s*\|\s*tail\s+-n\s*\d+\s*$/, '').replace(/\s*\|\s*tail\s+-n\s*\d+\s*$/, '').trim();
-	const rules = [...(fc.scope?.rules ?? []), ...(fchk.extra ?? []).map((x) => `Before calling it done: ${x}`), ...(fc.skills?.notes ?? [])];
+	const rules = [...(fc.scope?.rules ?? []), ...(fchk.extra ?? []).map((x) => (/^Before calling it done:/i.test(x) ? x : `Before calling it done: ${x}`)), ...(fc.skills?.notes ?? [])];
 	const cfg = {
 		agents: agents.length ? agents : ['claude'],
 		language: { replies: fc.language?.replies ?? 'English', content: fc.language?.content ?? 'English' },
@@ -1176,21 +1176,102 @@ function cmdList() {
 	items.sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''));
 	for (const s of items) console.log(`${s.id.padEnd(14)} ${s.track.padEnd(8)} ${s.phase.padEnd(8)} ${s.status.padEnd(8)} ${(s.lock?.agent ?? '').padEnd(10)} ${s.title}${s.waiting ? ` — WAITING: ${s.waiting}` : ''}`);
 }
+// Checks what a session needs before it starts: tools and sign-ins, the gate's commands, the generated files.
+// Each problem comes with what to do; exit 1 when something blocks work.
 function cmdDoctor(args) {
 	const root = mainCheckout(args.project ?? process.cwd());
 	const { cfg, out } = plan(root);
-	console.log(`relay ${VERSION} at ${slash(HOME)}\nproject ${slash(root)}\nagents ${cfg.agents.join(', ')} · tracker ${cfg.tracker.type} · vcs ${cfg.vcs.type} · base ${cfg.git.base} · worktrees ${cfg.git.worktrees ? cfg.paths.worktreesAbs : 'off'}`);
-	console.log(`checks: build ${cfg.checks.build || '—'} · lint ${cfg.checks.lint || '—'} · test ${cfg.checks.test || '—'}`);
-	if (!cfg.checks.build && !cfg.checks.test) console.log('  ⚠ no build or test command: the gate can only check protected files');
-	if (cfg.checkpoints.pr === 'auto') console.log('  ⚠ checkpoints.pr is "auto", but opening a PR always asks the user first');
+	let bad = 0, warns = 0;
+	const ok = (m) => console.log(`✓ ${m}`);
+	const warn = (m) => { warns++; console.log(`⚠ ${m}`); };
+	const fail = (m) => { bad++; console.log(`✗ ${m}`); };
+	const run = (cmd, a) => spawnSync(cmd, a, { cwd: root, encoding: 'utf8', timeout: 15000, shell: process.platform === 'win32' });
+	const has = (bin) => run(process.platform === 'win32' ? 'where' : 'which', [bin]).status === 0;
+	console.log(`relay ${VERSION} · ${slash(root)}\nagents ${cfg.agents.join(', ')} · tracker ${cfg.tracker.type} · vcs ${cfg.vcs.type} · base ${cfg.git.base} · worktrees ${cfg.git.worktrees ? slash(cfg.paths.worktreesAbs) : 'off'}\n`);
+
+	const major = Number(process.versions.node.split('.')[0]);
+	(major >= 20 ? ok : fail)(`node ${process.versions.node}${major >= 20 ? '' : ' — Relay needs 20 or newer'}`);
+	const gitV = tryGit(root, ['--version']);
+	if (!gitV) fail('git not found — install git');
+	else {
+		ok(gitV.replace(/^git version /, 'git '));
+		if (cfg.vcs.type !== 'local') {
+			if (!tryGit(root, ['remote', 'get-url', cfg.git.remote])) fail(`no git remote "${cfg.git.remote}" — add it, or set git.remote in .relay/config.json`);
+			else if (!tryGit(root, ['rev-parse', '--verify', '-q', `refs/remotes/${cfg.git.remote}/${cfg.git.base}`])) warn(`${cfg.git.remote}/${cfg.git.base} not fetched — git fetch ${cfg.git.remote} ${cfg.git.base} (or fix git.base)`);
+			else ok(`base ${cfg.git.remote}/${cfg.git.base}`);
+		}
+	}
+	// The CLIs the tracker and the code host go through, and whether they are signed in (never reads a token).
+	const clis = { github: ['gh', ['auth', 'status'], 'gh auth login'], gitlab: ['glab', ['auth', 'status'], 'glab auth login'], azure: ['az', ['account', 'show'], 'az login'] };
+	for (const kind of [...new Set([cfg.vcs.type, cfg.tracker.type])]) {
+		const c = clis[kind];
+		if (!c) continue;
+		if (!has(c[0])) { fail(`${c[0]} not installed — needed for ${kind}`); continue; }
+		(run(c[0], c[1]).status === 0 ? ok : fail)(`${c[0]} ${run(c[0], c[1]).status === 0 ? 'signed in' : `not signed in — run ${c[2]} yourself`}`);
+	}
+	if (cfg.tracker.type === 'jira' && !has('jira')) warn('jira CLI not found — the agent needs a Jira connector, or it asks you to paste items');
+	if (cfg.tracker.type === 'private') {
+		const names = exists(integrationsDir()) ? fs.readdirSync(integrationsDir()).filter((f) => f.endsWith('.md')) : [];
+		(names.length ? ok : warn)(names.length ? `private tracker: ${names.length} integration file(s) in ${slash(integrationsDir())}` : `tracker is private but ${slash(integrationsDir())} has no integration — relay integration add <name> --file <md>`);
+	}
+
+	// Gate commands: the programs exist and npm scripts are defined.
+	let pkg = null;
+	try { pkg = readJson(path.join(root, 'package.json')); } catch {}
+	const cmds = Object.entries(cfg.checks).filter(([, v]) => typeof v === 'string' && v);
+	if (!cmds.length) warn('no build or test command — the gate can only check protected files (checks in .relay/config.json)');
+	for (const [name, line] of cmds) {
+		const problems = [];
+		for (const part of line.split(/&&|\|\||;/).map((x) => x.trim()).filter(Boolean)) {
+			const [bin, ...rest] = part.split(/\s+/);
+			if (['cd', 'export', 'set'].includes(bin)) continue;
+			if (!has(bin)) { problems.push(`${bin} not found`); continue; }
+			const script = bin === 'npm' && (rest[0] === 'run' || rest[0] === 'run-script') ? rest[1] : bin === 'npm' && rest[0] === 'test' ? 'test' : null;
+			if (script && !rest.includes('--prefix') && pkg && !pkg.scripts?.[script]) problems.push(`npm script "${script}" missing in package.json`);
+			if (bin === 'npx' && rest[0] && !rest[0].startsWith('-') && !exists(path.join(root, 'node_modules', '.bin', rest[0]))) problems.push(`${rest[0]} not installed locally (npm install)`);
+		}
+		(problems.length ? fail : ok)(`checks.${name}: ${line}${problems.length ? ` — ${problems.join('; ')}` : ''}`);
+	}
+	for (const f of cfg.copyLocal ?? []) if (!/[*?]/.test(f) && !exists(path.join(root, f))) warn(`copyLocal ${f} is not in the main checkout — worktrees won't get it`);
+	if (cfg.git.worktrees) {
+		const parent = path.dirname(cfg.paths.worktreesAbs);
+		if (!exists(parent)) fail(`worktrees folder's parent ${slash(parent)} doesn't exist — fix paths.worktrees`);
+	}
+	if (cfg.checkpoints.pr === 'auto') warn('checkpoints.pr is "auto", but opening a PR always asks the user first');
+
+	// Generated files: up to date, edited by hand, conflicts waiting.
+	let manifest = { files: {} };
+	try { manifest = readJson(path.join(root, '.relay', 'manifest.json')); } catch {}
+	let missing = 0, stale = 0, edited = 0;
+	for (const { rel, content } of out) {
+		const abs = path.join(root, rel);
+		if (!exists(abs)) { missing++; continue; }
+		const cur = sha(fs.readFileSync(abs, 'utf8'));
+		if (cur === sha(content)) continue;
+		if (manifest.files?.[rel] === cur) stale++;
+		else edited++;
+	}
+	if (missing || stale) fail(`${missing + stale} generated file(s) ${missing ? `missing ${missing}` : ''}${missing && stale ? ', ' : ''}${stale ? `out of date ${stale}` : ''} — relay update`);
+	else ok(`${out.length} generated files up to date${manifest.relay && manifest.relay !== VERSION ? ` (made by ${manifest.relay}; relay update records ${VERSION})` : ''}`);
+	if (edited) console.log(`  ${edited} edited by you — relay update merges Relay's changes into them`);
+	const conflicts = exists(path.join(root, '.relay', 'conflicts'));
+	if (conflicts) warn('.relay/conflicts/ holds new versions of files you edited — merge each by hand, then delete it');
+	const over = sizeOf(root, out).over;
+	if (over.length) warn(`over budget: ${over.join(', ')} (relay stats)`);
+	if (cfg.agents.includes('claude') && cfg.contextWarn !== 0) {
+		let hook = false;
+		try { hook = JSON.stringify(readJson(path.join(root, '.claude', 'settings.local.json'))).includes('context-check'); } catch {}
+		if (!hook) warn('session size warning not installed for Claude Code — relay update');
+	}
 	for (const f of ['AGENTS.md', 'CLAUDE.md']) {
 		const p = path.join(root, f);
 		if (!exists(p)) continue;
 		const lines = fs.readFileSync(p, 'utf8').split('\n').length;
-		console.log(`${f}: ${lines} lines${lines > 300 ? '  ⚠ read on every turn; over ~300 lines costs tokens all the time' : ''}`);
+		if (lines > 300) warn(`${f}: ${lines} lines — read on every turn; over ~300 costs tokens all the time`);
 	}
-	console.log(`${out.length} generated file(s)`);
 	if (args.verbose) for (const o of out) console.log(`  ${o.rel}`);
+	console.log(`\n${bad ? `${bad} problem(s)` : 'ready'}${warns ? `, ${warns} warning(s)` : ''}`);
+	if (bad) process.exitCode = 1;
 }
 
 // ---------- main ----------
@@ -1213,7 +1294,7 @@ const HELP = `relay ${VERSION}
        [--org https://dev.azure.com/org] [--tracker-project P] [--vcs-project P]
        [--base main] [--replies <language>] [--content <language>]     write .relay/config.json and generate files
   update [--force] [--dry-run]                     regenerate skills and roles from .relay/config.json
-  doctor [--verbose]                               resolved config and what is generated
+  doctor [--verbose]                               check tools, sign-ins, gate commands and generated files
   list                                             work items in this project
   state <id> init --title "…" [--track quick|standard|full] --agent <name>
   state <id> [get|lock|unlock|advance|track <t>|status <s> [--reason "…"]|set k=v|log "…"] [--agent <name>] [--json]
