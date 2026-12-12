@@ -26,6 +26,7 @@ function handoffLine(text, name) {
 function column(st, stale) {
 	if (st.status === 'done') return 'done';
 	if (st.status === 'waiting' || st.status === 'blocked') return 'you';
+	if (st.status === 'ready') return 'ready';
 	if (stale) return 'paused';
 	if (['discover', 'design', 'spec'].includes(st.phase)) return 'define';
 	return st.phase; // plan, build, verify, ship
@@ -117,7 +118,7 @@ async function action(req, res, name, hosts) {
 	const cli = (...a) => spawnSync(process.execPath, [BIN, ...a], { cwd: root, encoding: 'utf8', timeout: 10000 });
 	let r;
 	if (name === 'status') {
-		if (!['active', 'waiting', 'blocked', 'done'].includes(b.status)) return send(res, 400, 'text/plain', 'bad status');
+		if (!['ready', 'active', 'waiting', 'blocked', 'done'].includes(b.status)) return send(res, 400, 'text/plain', 'bad status');
 		r = cli('state', b.id, 'status', b.status, '--reason', String(b.reason ?? 'set in the dashboard').slice(0, 200), '--agent', 'user');
 	} else if (name === 'answer') {
 		const text = String(b.text ?? '').replace(/\r/g, '').trim().slice(0, 2000);
@@ -145,6 +146,15 @@ function probe(port) {
 		req.on('timeout', () => { req.destroy(); resolve(false); });
 	});
 }
+// The browser is opened automatically only the first time the dashboard starts on this machine. Later restarts
+// (after a reboot, say) leave it to the tab that is usually still open: it reconnects by itself.
+const openedFile = () => path.join(relayDir(), 'dashboard.json');
+function firstOpen() {
+	if (fs.existsSync(openedFile())) return false;
+	try { fs.mkdirSync(relayDir(), { recursive: true }); fs.writeFileSync(openedFile(), JSON.stringify({ firstOpened: new Date().toISOString() })); } catch {}
+	return true;
+}
+
 function openBrowser(url) {
 	const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
 	try { spawn(cmd, args, { stdio: 'ignore', detached: true }).unref(); } catch {}
@@ -158,7 +168,10 @@ export async function ensureDashboard({ port = 4318, open = true } = {}) {
 	spawn(process.execPath, [BIN, 'dashboard', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 	for (let i = 0; i < 30; i++) {
 		await new Promise((r) => setTimeout(r, 150));
-		if (await probe(port)) { if (open) openBrowser(url); return `dashboard: started → ${url}`; }
+		if (await probe(port)) {
+			if (open && firstOpen()) { openBrowser(url); return `dashboard: started and opened → ${url}`; }
+			return `dashboard: started → ${url} (an open tab reconnects by itself)`;
+		}
 	}
 	return `dashboard: port ${port} is busy or it did not start — skipped`;
 }
@@ -174,6 +187,22 @@ export function startDashboard({ port = 4318, open = false }) {
 			if (url.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', fs.readFileSync(html));
 			if (url.pathname === '/api/state') return send(res, 200, 'application/json', JSON.stringify(buildState()));
 			if (req.method === 'POST' && url.pathname.startsWith('/api/action/')) return action(req, res, url.pathname.slice(12), hosts);
+			// The files of one work item (handoff, plan, gate, reviews…), for the item's tabs.
+			if (url.pathname === '/api/files' || url.pathname === '/api/file') {
+				const root = url.searchParams.get('root') ?? '';
+				const id = url.searchParams.get('id') ?? '';
+				if (!registry()[root] || !/^[A-Za-z0-9][\w.-]*$/.test(id)) return send(res, 404, 'text/plain', 'not found');
+				const dir = path.join(root, '.relay', 'work', id);
+				if (url.pathname === '/api/files') {
+					const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^[\w.-]+\.md$/.test(f)) : [];
+					names.sort((a, b) => (a === 'handoff.md' ? -1 : b === 'handoff.md' ? 1 : a.localeCompare(b)));
+					return send(res, 200, 'application/json', JSON.stringify(names));
+				}
+				const name = url.searchParams.get('name') ?? '';
+				if (!/^[\w.-]+\.md$/.test(name)) return send(res, 404, 'text/plain', 'not found');
+				const f = path.join(dir, name);
+				return fs.existsSync(f) ? send(res, 200, 'text/plain; charset=utf-8', fs.readFileSync(f)) : send(res, 404, 'text/plain', 'not found');
+			}
 			if (url.pathname === '/api/handoff') {
 				const root = url.searchParams.get('root') ?? '';
 				const id = url.searchParams.get('id') ?? '';

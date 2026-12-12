@@ -10,7 +10,7 @@ Continue work item: **$ARGUMENTS** — the ID from the user's message if this sh
 
 The handoff is the context. Don't re-read the tracker, specs or whole files unless the next step needs something the handoff lacks.
 
-1. `relay state <id> get` — track, phase, status, lock, gate, last events.
+1. `relay state <id> get` — track, phase, status, lock, gate, last events. Status `ready` → it is a planned task nobody started: follow `relay-task <id>` instead.
 2. `relay state <id> lock --agent <you>`. Refused (another agent's lock < 30 min old) → ask the user before adding `--take`.
 3. Read `.relay/work/<id>/handoff.md`: `Summary`, `Plan`, `Next`, then other sections only if needed.
 4. Check the real state of the code — the limit may have stopped the last agent between checkpoints:

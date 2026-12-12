@@ -217,6 +217,16 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		if (pid) for (const p of pid.split('\n')) try { process.kill(Number(p)); } catch {}
 	}
 	{
+		// Opened once on this machine → a restart (tab usually still open) doesn't open another.
+		const port = String(47900 + Math.floor(Math.random() * 90));
+		fs.mkdirSync(env.RELAY_DIR, { recursive: true });
+		fs.writeFileSync(path.join(env.RELAY_DIR, 'dashboard.json'), JSON.stringify({ firstOpened: new Date().toISOString() }));
+		const r = spawnSync('node', [bin, 'dashboard', '--ensure', '--port', port], { cwd: repo, encoding: 'utf8', env });
+		check('restart after the first open opens no new tab', /started/.test(r.stdout) && !/opened/.test(r.stdout), r.stdout);
+		const pid = spawnSync('sh', ['-c', `ps -eo pid,args | grep "dashboard --port ${port}" | grep -v grep | awk '{print $1}'`], { encoding: 'utf8' }).stdout.trim();
+		if (pid) for (const p of pid.split('\n')) try { process.kill(Number(p)); } catch {}
+	}
+	{
 		// A long live session → hooks start says STOP; a short one → nothing extra.
 		const tdir = path.join(tmp, 'claude-projects', repo.replace(/[^A-Za-z0-9]/g, '-'));
 		fs.mkdirSync(tdir, { recursive: true });
@@ -262,6 +272,12 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		const rep = run(['report']).out;
 		check('report lists items with totals', /S-1/.test(rep) && /item\(s\) · gate failures \d+/.test(rep), rep);
 		check('report --json', Array.isArray(JSON.parse(run(['report', '--json']).out)));
+	}
+	{
+		const rr = run(['state', 'T-9', 'init', '--title', 'planned', '--phase', 'build', '--track', 'quick', '--parent', 'S-1', '--ready', '--agent', 'claude']);
+		const st9 = JSON.parse(fs.readFileSync(path.join(repo, '.relay/work/T-9/state.json'), 'utf8'));
+		check('planned task starts ready, unlocked', st9.status === 'ready' && st9.lock === null && st9.phase === 'build', rr.out);
+		check('ready is a status', run(['state', 'T-9', 'status', 'active']).out.includes('active'));
 	}
 	check('no hooks by default', run(['hooks', 'start', 'S-1']).out === 'none');
 	const src = path.join(tmp, 'mytracker.md');

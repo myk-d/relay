@@ -37,7 +37,21 @@
 	dialog { max-width: min(760px, 92vw); width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 0; }
 	dialog::backdrop { background: rgb(0 0 0 / .35); }
 	dialog header { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 12px 16px; }
-	dialog pre { margin: 0; padding: 14px 16px; white-space: pre-wrap; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 70vh; overflow: auto; }
+	.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 16px 0; border-bottom: 1px solid var(--line); }
+	.tabs button { padding: 5px 10px 7px; border-bottom: 2px solid transparent; color: var(--muted); font-size: 13px; }
+	.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+	.tabs button.file { font-style: italic; }
+	.tabs button.empty { opacity: .45; }
+	.tabs .sep { width: 1px; background: var(--line); margin: 4px 6px 8px; }
+	.doc { padding: 14px 16px; max-height: 62vh; overflow: auto; font-size: 13.5px; line-height: 1.55; }
+	.doc h3, .doc h4 { margin: 14px 0 6px; font-size: 13.5px; }
+	.doc p { margin: 0 0 8px; } .doc ul, .doc ol { margin: 0 0 8px; padding-left: 20px; }
+	.doc code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--chip); padding: 1px 4px; border-radius: 4px; }
+	.doc pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--chip); padding: 8px 10px; border-radius: 6px; }
+	.doc table { border-collapse: collapse; margin: 0 0 8px; } .doc td, .doc th { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
+	.doc .answer-line { border-left: 3px solid var(--accent); padding-left: 8px; }
+	.doc .waiting-line { border-left: 3px solid var(--warn); padding-left: 8px; }
+	.doc .muted { color: var(--muted); }
 	dialog button { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
 	.hint { color: var(--muted); font-size: 12px; padding: 0 16px 12px; }
 	.hint code { background: var(--chip); padding: 1px 5px; border-radius: 4px; }
@@ -62,11 +76,12 @@
 <footer id="foot"></footer>
 <dialog id="dlg" aria-labelledby="dlg-title">
 	<header><b id="dlg-title"></b><button id="dlg-close" aria-label="Close">✕</button></header>
-	<pre id="dlg-body"></pre>
+	<div class="tabs" id="dlg-tabs" role="tablist" aria-label="Item sections"></div>
+	<div class="doc" id="dlg-body" role="tabpanel"></div>
 	<div class="hint" id="dlg-hint"></div>
 	<div class="acts">
 		<button class="primary" data-act="copy">Copy continue command</button>
-		<label>Status <select id="dlg-status"><option>active</option><option>waiting</option><option>blocked</option><option>done</option></select></label>
+		<label>Status <select id="dlg-status"><option>ready</option><option>active</option><option>waiting</option><option>blocked</option><option>done</option></select></label>
 		<button data-act="status">Set</button>
 		<button data-act="answer-open">Answer the agent</button>
 	</div>
@@ -79,7 +94,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 const COLS = [
-	['you', 'Needs you'], ['paused', 'Paused'], ['define', 'Define'], ['plan', 'Plan'],
+	['you', 'Needs you'], ['paused', 'Paused'], ['ready', 'Ready'], ['define', 'Define'], ['plan', 'Plan'],
 	['build', 'Build'], ['verify', 'Verify'], ['ship', 'Ship'], ['done', 'Done'],
 ];
 const k = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n));
@@ -137,6 +152,7 @@ document.querySelector('dialog').addEventListener('click', async (e) => {
 });
 
 async function show(it) {
+	if (current?.id !== it.id || current?.root !== it.root) tabKey = null;
 	current = it;
 	document.getElementById('dlg-status').value = it.status;
 	document.getElementById('dlg-answer').classList.remove('on');
@@ -148,8 +164,83 @@ async function show(it) {
 	const cmd = it.col === 'done' ? null : it.status === 'waiting' ? 'answer the question in your agent, or ' : '';
 	if (cmd !== null) hint.append(cmd ? cmd : '', 'In any agent: ', el('code', { textContent: `relay-continue ${it.id}` }));
 	if (!dlg.open) dlg.showModal();
-	const r = await fetch(`/api/handoff?root=${encodeURIComponent(it.root)}&id=${encodeURIComponent(it.id)}`);
-	document.getElementById('dlg-body').textContent = r.ok ? await r.text() : 'No handoff yet.';
+	await loadTabs(it);
+}
+
+// Each handoff section and each other file of the item (plan, gate, reviews, qa) is its own tab.
+const q = (it, extra = '') => `root=${encodeURIComponent(it.root)}&id=${encodeURIComponent(it.id)}${extra}`;
+let tabs = [], tabKey = null;
+async function loadTabs(it) {
+	const files = await fetch(`/api/files?${q(it)}`).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+	const read = (f) => fetch(`/api/file?${q(it, `&name=${encodeURIComponent(f)}`)}`).then((r) => (r.ok ? r.text() : ''));
+	tabs = [];
+	if (files.includes('handoff.md')) {
+		const text = (await read('handoff.md')).replace(/\r/g, '');
+		const head = text.split(/\n(?=## )/)[0];
+		const meta = head.split('\n').slice(1).filter((l) => l.trim()).join('\n');
+		for (const part of text.split(/\n(?=## )/).slice(1)) {
+			const name = part.match(/^## (.+)/)[1].trim();
+			const body = part.replace(/^## .+\n?/, '').trim();
+			tabs.push({ key: 's:' + name, label: name, body, empty: !body || /^(-|—|none|\(.*\))$/i.test(body) });
+		}
+		if (meta) tabs.push({ key: 's:meta', label: 'Item', body: meta, empty: false });
+	}
+	for (const f of files.filter((f) => f !== 'handoff.md')) tabs.push({ key: 'f:' + f, label: f.replace(/\.md$/, ''), file: f, body: null });
+	if (!tabs.length) { document.getElementById('dlg-tabs').replaceChildren(); document.getElementById('dlg-body').textContent = 'No handoff yet.'; return; }
+	const prefer = it.status === 'waiting' || it.answered ? 's:Next' : 's:Summary';
+	if (!tabs.some((t) => t.key === tabKey)) tabKey = tabs.some((t) => t.key === prefer) ? prefer : tabs[0].key;
+	renderTabs(it, read);
+}
+async function renderTabs(it, read) {
+	const bar = document.getElementById('dlg-tabs');
+	bar.replaceChildren(...tabs.flatMap((t, i) => {
+		const b = el('button', { textContent: t.label, className: (t.file ? 'file' : '') + (t.empty ? ' empty' : ''), role: 'tab' });
+		b.setAttribute('aria-selected', String(t.key === tabKey));
+		b.onclick = () => { tabKey = t.key; renderTabs(it, read); };
+		return t.file && !tabs[i - 1]?.file ? [el('span', { className: 'sep' }), b] : [b];
+	}));
+	const t = tabs.find((x) => x.key === tabKey);
+	if (t.file && t.body === null) t.body = await read(t.file);
+	const body = document.getElementById('dlg-body');
+	body.innerHTML = t.body ? md(t.body) : '<p class="muted">Empty.</p>';
+	body.scrollTop = 0;
+}
+
+// Small markdown renderer: everything is escaped first.
+const escH = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function inl(s) {
+	const code = [];
+	return escH(s).replace(/`([^`]+)`/g, (_, c) => `\u0001${code.push(c) - 1}\u0001`)
+		.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+		.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+		.replace(/\u0001(\d+)\u0001/g, (_, n) => `<code>${code[n]}</code>`);
+}
+function md(src) {
+	const lines = src.split('\n'); let html = '';
+	const isList = (l) => /^\s*([-*+]|\d+\.)\s+/.test(l);
+	for (let i = 0; i < lines.length;) {
+		const l = lines[i];
+		if (!l.trim()) { i++; continue; }
+		if (l.startsWith('```')) { const b = []; for (i++; i < lines.length && !lines[i].startsWith('```'); i++) b.push(lines[i]); i++; html += `<pre>${escH(b.join('\n'))}</pre>`; continue; }
+		const h = l.match(/^(#{1,6})\s+(.*)$/);
+		if (h) { html += `<h${h[1].length < 4 ? 3 : 4}>${inl(h[2])}</h${h[1].length < 4 ? 3 : 4}>`; i++; continue; }
+		if (l.startsWith('|')) {
+			const rows = []; while (i < lines.length && lines[i].startsWith('|')) rows.push(lines[i++]);
+			const cells = (r) => r.replace(/^\||\|$/g, '').split('|').map((c) => inl(c.trim()));
+			html += '<table>' + rows.filter((r) => !/^\|[\s:|-]+\|$/.test(r)).map((r, n) => `<tr>${cells(r).map((c) => (n ? `<td>${c}</td>` : `<th>${c}</th>`)).join('')}</tr>`).join('') + '</table>';
+			continue;
+		}
+		if (isList(l)) {
+			const ordered = /^\s*\d+\./.test(l), items = [];
+			while (i < lines.length && (isList(lines[i]) || (items.length && /^\s{2,}\S/.test(lines[i])))) { const x = lines[i++]; if (isList(x)) items.push(x.replace(/^\s*([-*+]|\d+\.)\s+/, '')); else items[items.length - 1] += ' ' + x.trim(); }
+			html += `<${ordered ? 'ol' : 'ul'}>${items.map((x) => `<li>${inl(x.replace(/^\[ \]\s/, '☐ ').replace(/^\[[xX]\]\s/, '☑ '))}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`;
+			continue;
+		}
+		const p = []; while (i < lines.length && lines[i].trim() && !isList(lines[i]) && !/^(#|```|\|)/.test(lines[i])) p.push(lines[i++]);
+		const text = p.join('\n');
+		html += `<p${/^ANSWER \(/.test(text) ? ' class="answer-line"' : /^WAITING:/.test(text) ? ' class="waiting-line"' : ''}>${inl(text).replace(/\n/g, '<br>')}</p>`;
+	}
+	return html;
 }
 document.getElementById('dlg-close').onclick = () => document.getElementById('dlg').close();
 
