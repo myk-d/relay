@@ -51,7 +51,7 @@ Plan in ≤ 15 lines: AC, approach, files, tests to add, risks, open questions �
 
 ## 5. Verify — phase `verify`
 
-1. `relay gate <id>` → one line; details in `.relay/work/<id>/gate.md`. FAIL → read only the failing part, fix, run it again. After {{fixAttempts}} failed fixes, stop: `relay state <id> status blocked --reason "<what fails>"` and tell the user. Reviewers never run on a red gate.
+1. `relay gate <id>` → one line, and on FAIL the error lines; details in `.relay/work/<id>/gate.md`. FAIL → start from the printed errors (open gate.md only if they are not enough), fix, run it again. After {{fixAttempts}} failed fixes, stop: `relay state <id> status blocked --reason "<what fails>"` and tell the user. Reviewers never run on a red gate.
 2. **Reviews** (roles, [phases/running-roles.md](phases/running-roles.md)):
    - `reviewer` — when the item has risky signals or the user asks; otherwise by `review.code` = `{{review.code}}` (`always` → run; `risky` → offer it in the summary; `ask` → ask);
    - `security` — risky signals on auth, secrets, rules, dependencies, or the user asks;

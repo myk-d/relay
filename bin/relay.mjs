@@ -555,6 +555,7 @@ function cmdGate(args) {
 	const dir = st.worktree ?? root;
 	if (!exists(dir)) die(`worktree ${dir} does not exist`);
 	const lines = [];
+	const errors = [];
 	let pass = true;
 	const changed = changedFiles(dir, st.base);
 	const touched = changed.filter((f) => matchesAny(f, cfg.protected));
@@ -571,15 +572,29 @@ function cmdGate(args) {
 			pass = false;
 			const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.trim().split('\n');
 			lines.push(`FAIL ${k} (${r.error ? r.error.code ?? r.error.message : `exit ${r.status}`}, ${secs}s) — last ${Math.min(40, out.length)} lines:`, '```', ...out.slice(-40), '```');
+			// The cause is often far above the tail (the summary): pick the distinct error lines from the whole output.
+			const seen = new Set();
+			for (const l of out) {
+				const t = l.replace(/\x1b\[[0-9;]*m/g, '').trim();
+				if (!/(error|fail|exception|assert|cannot|not found|missing|expected|✗|✕|×|●)/i.test(t) || /^(tests?|suites?|test files):|\b0 (failed|errors?)\b/i.test(t)) continue;
+				const key = t.replace(/\d+/g, '#').slice(0, 120);
+				if (seen.has(key)) continue;
+				seen.add(key);
+				errors.push(`${k}: ${t.slice(0, 200)}`);
+				if (errors.length >= 12) break;
+			}
 		}
 	}
 	if (!steps.length) lines.push('no checks configured (checks.build / lint / test in .relay/config.json)');
 	const summary = `${pass ? 'PASS' : 'FAIL'} — ${steps.length ? steps.join(', ') : 'no checks'}; ${changed.length} file(s) changed`;
-	const report = `# Gate ${id}\n${summary}\n\n${lines.join('\n')}\n`;
+	const errs = errors.length ? `## Errors\n${errors.map((e) => `- ${e}`).join('\n')}\n\n` : '';
+	const report = `# Gate ${id}\n${summary}\n\n${errs}${lines.join('\n')}\n`;
 	write(path.join(workDir(root, id), 'gate.md'), report);
 	st.gate = { pass, summary, at: now(), fingerprint: fingerprint(dir), files: changed.length };
 	saveState(root, st, `gate ${pass ? 'pass' : 'fail'}`, args.agent);
 	console.log(`${summary} — ${slash(path.relative(process.cwd(), path.join(workDir(root, id), 'gate.md')) || 'gate.md')}`);
+	// Print the error lines too, so finding the cause doesn't take extra reads of gate.md.
+	for (const e of errors) console.log(`  ${e}`);
 	if (!pass) process.exitCode = 1;
 }
 
