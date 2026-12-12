@@ -222,6 +222,21 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('cost counts the worktree once, skips other projects', /Claude Code 1k tokens \(input 1k, output 200/.test(r.stdout), r.stdout + r.stderr);
 }
 
+// report: two items worked on side by side in one session share its usage instead of each counting all of it
+{
+	relay(['state', 'O-1', 'init', '--title', 'one', '--agent', 'claude']);
+	relay(['state', 'O-2', 'init', '--title', 'two', '--agent', 'claude']);
+	const later = new Date(Date.now() + 5000).toISOString();
+	const ev = JSON.stringify({ type: 'assistant', timestamp: later, cwd: repo, gitBranch: 'main', message: { id: 'ov', model: 'claude-sonnet-x', usage: { input_tokens: 1000, output_tokens: 0, cache_read_input_tokens: 4000 } } });
+	const tdir = path.join(tmp, 'claude-projects', 'p');
+	fs.appendFileSync(path.join(tdir, 's.jsonl'), ev + '\n');
+	const rows = JSON.parse(spawnSync('node', [bin, 'report', '--json'], { cwd: repo, encoding: 'utf8', env: { ...env, RELAY_CLAUDE_PROJECTS: path.join(tmp, 'claude-projects') } }).stdout);
+	const o = (id) => rows.find((x) => x.id === id);
+	check('report splits a shared session between overlapping items', o('O-1').cache === o('O-2').cache && o('O-1').cache <= 2000 && o('O-1').cache > 0, JSON.stringify(rows.filter((x) => /^O-/.test(x.id))));
+	relay(['state', 'O-1', 'unlock', '--agent', 'claude']);
+	relay(['state', 'O-2', 'unlock', '--agent', 'claude']);
+}
+
 // autonomy
 {
 	const r0 = relay(['auto', 'S-1']);
