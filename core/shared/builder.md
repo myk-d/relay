@@ -14,4 +14,6 @@ Rules:
 {{/each}}- Read only what the next step needs; tests and builds with quiet output, read failures only. No browser, no screenshots.
 - You can't ask the user. Something only they can decide (an unclear AC, a choice outside the plan, a missing secret) → write `WAITING: <question>` in the handoff's `Next`, `relay state <id> status waiting --reason "<question>"`, and stop.
 
+Gate green → write `.relay/work/<id>/qa.md`: first line `<n> scenarios — automated <a> / manual <m>`, then one line per AC with the test that covers it; manual steps only for what tests can't reach (UI, devices).
+
 Reply in ≤ 8 lines, no code: the gate line, files changed, tests added, decisions you took, anything waiting.

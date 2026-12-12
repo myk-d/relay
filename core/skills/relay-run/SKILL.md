@@ -10,7 +10,7 @@ Items: **$ARGUMENTS** — IDs, separated by spaces or commas. (If this shows a l
 {{^autonomy.enabled}}Autonomy is turned off in this project (`autonomy.enabled` in `.relay/config.json`). Tell the user and stop.
 {{/autonomy.enabled}}## What may run alone
 
-`relay auto <id>` decides, not you. It says `ok` only when all hold: track {{autonomy.tracksText}}; numbered AC in the handoff; a build or test command for the gate; no risky paths or words; ≤ {{autonomy.maxFiles}} files; status active.
+`relay auto <id>` decides, not you: `ok` only for track {{autonomy.tracksText}}, numbered AC, a gate command, no risky paths or words, ≤ {{autonomy.maxFiles}} files, status active.
 
 ## Hard limits (whatever happens)
 
@@ -18,7 +18,7 @@ Never merge, never push to `{{git.base}}`, never deploy, never touch secrets, ne
 
 ## Order — decided here, not by the builders
 
-Read only each story's `## Tasks` list (`… — depends on`) and each task's `Files:` line.
+`relay order <ids>` → each task's story, declared dependencies and where they stand, and a first order. Then read each task's `Do` and `Files` lines ([tracker.md](tracker.md)) and decide: tasks from different stories can share files or modules.
 - Depends on an unmerged task → after it, on its branch: `relay state <id> set base=<branch>` before the worktree; no branch yet and not in this run → `needs you` (step 2).
 - {{#delegated}}Builders run side by side only with no dependency and no shared files between them: prompt `Alongside: <id> (<files>), don't touch them.`; a dependent one gets `Builds on: <id> (branch <branch>, in your base).`{{/delegated}}{{^delegated}}One task at a time.{{/delegated}}
 
@@ -26,7 +26,7 @@ Read only each story's `## Tasks` list (`… — depends on`) and each task's `F
 
 1. Follow `relay-task` up to and including the track step: context, `relay track <id> --files … --text …`.{{#delegated}} A planned task (status `ready`): lock it, set it active, then let `relay-builder` read it — `Item <id>. Context only.` — and keep this session out of the story and the code.{{/delegated}}
 2. `relay auto <id>`. `no — …` → stop this item: `relay state <id> status waiting --reason "needs you: <reasons>"`, note it for the report, go to the next item.
-3. `ok` → continue `relay-task` with these changes{{#delegated}} (a builder that read the context goes on in the same subagent: send it `Build. Slug <2-4 words>. Commit without asking.`){{/delegated}}: the plan is not shown for approval (write it to the handoff); open questions → treat as `no` (step 2); commit without asking. Reviews run only where `relay-task` would run them without asking (risky signals, or `review.code` = `always`); one it would only offer goes into the report as available.
+3. `ok` → continue `relay-task` with these changes{{#delegated}} (a builder that read the context goes on in the same subagent: send it `Build. Slug <2-4 words>. Commit without asking.`){{/delegated}}: the plan is not shown for approval (write it to the handoff); open questions → treat as `no` (step 2); commit without asking. Reviews only where `relay-task` would run them unasked (risky signals, `review.code` = `always`); others go into the report as available.
 4. A builder stopped on a `WAITING:` question → it is a `needs you` item for the report; the others keep running. Never answer for the user.
 5. Stop the item at the step "Before the PR": leave the branch committed in its worktree, `relay state <id> status waiting --reason "ready: branch <branch>, PR waits for you"`, unlock.
 6. Gate still red after {{fixAttempts}} fixes, or anything the rules above forbid is needed → `status blocked` with the reason, unlock, next item.

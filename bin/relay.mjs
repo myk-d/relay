@@ -727,6 +727,59 @@ function cmdCost(args) {
 // ---------- report ----------
 // Facts for a retro, computed rather than read by the model: per item its track, time from start to done,
 // gate failures, waits for the user, takeovers by other agents, and Claude Code tokens. --feature limits it to one epic.
+// ---------- order ----------
+// Facts for planning a run of several tasks: story and feature of each, declared dependencies and where they stand,
+// and a first layering by those dependencies. The agent still reads the tasks and decides (links across stories).
+function cmdOrder(args) {
+	const root = mainCheckout(process.cwd());
+	const cfg = loadConfig(root);
+	const ids = args._.flatMap((a) => a.split(',')).map((s) => s.trim()).filter(Boolean);
+	if (!ids.length) die('usage: relay order <id> [<id>…]');
+	const tasks = {};
+	const fdir = path.join(root, cfg.paths.docs, 'features');
+	for (const feature of exists(fdir) ? fs.readdirSync(fdir) : []) {
+		const sdir = path.join(fdir, feature, 'stories');
+		if (!exists(sdir)) continue;
+		for (const f of fs.readdirSync(sdir).filter((x) => x.endsWith('.md'))) {
+			const text = fs.readFileSync(path.join(sdir, f), 'utf8');
+			const list = text.split(/^## /m).find((x) => /^Tasks/.test(x)) ?? '';
+			for (const m of list.matchAll(/^\s*[-*]\s*([A-Za-z][\w-]*\d)\s+—\s+(.+?)(?:\s+—\s+[SML])?(?:\s+—\s+depends on:?\s*(.*))?$/gm))
+				tasks[m[1]] = { feature, story: f.replace(/\.md$/, ''), title: m[2], deps: (m[3] ?? '').split(/[,\s]+/).filter((d) => /\d/.test(d)) };
+		}
+	}
+	const base = `${cfg.git.remote}/${cfg.git.base}`;
+	tryGit(root, ['fetch', '-q', cfg.git.remote, cfg.git.base]);
+	const where = (id) => {
+		const st = exists(stateFile(root, id)) ? loadState(root, id) : null;
+		if (!st) return { text: 'not started in Relay' };
+		// Squash merges leave the branch outside the base: ask the PR when there is one.
+		let merged = st.branch && tryGit(root, ['merge-base', '--is-ancestor', st.branch, base]) !== null;
+		if (!merged && st.pr && cfg.vcs.type === 'github') merged = spawnSync('gh', ['pr', 'view', st.pr, '--json', 'state', '-q', '.state'], { encoding: 'utf8', timeout: 15000 }).stdout?.trim() === 'MERGED';
+		if (merged) return { text: 'merged', merged: true };
+		return { text: `${st.status}/${st.phase}${st.branch ? `, branch ${st.branch}` : ''}${st.pr ? `, PR ${st.pr}` : ''}`, branch: st.branch };
+	};
+	const run = new Set(ids);
+	const layer = {};
+	const depth = (id, seen = new Set()) => {
+		if (layer[id] !== undefined) return layer[id];
+		if (seen.has(id)) return 0;
+		seen.add(id);
+		const d = (tasks[id]?.deps ?? []).filter((x) => run.has(x));
+		return (layer[id] = d.length ? 1 + Math.max(...d.map((x) => depth(x, seen))) : 0);
+	};
+	for (const id of ids) {
+		const t = tasks[id];
+		if (!t) { console.log(`${id} · in no story's task list: read its text`); continue; }
+		const deps = t.deps.map((d) => `${d} (${run.has(d) ? 'in this run' : where(d).text})`);
+		console.log(`${id} · ${t.feature} · story ${t.story} · ${t.title}${deps.length ? ` · depends on ${deps.join(', ')}` : ''}`);
+	}
+	const groups = [];
+	for (const id of ids.filter((x) => tasks[x])) (groups[depth(id)] ??= []).push(id);
+	console.log(`by declared dependencies: ${groups.filter(Boolean).map((g) => g.join(' + ')).join(' → ') || '—'}`);
+	const stories = new Set(ids.map((x) => tasks[x]?.story).filter(Boolean));
+	if (stories.size > 1 || ids.some((x) => !tasks[x])) console.log('tasks from different stories: dependencies between them are not declared — check their texts for shared files or modules before running them side by side');
+}
+
 // ---------- stats ----------
 // What Relay costs in context: what every session carries (skill and agent descriptions), what each skill loads when it
 // runs, and — from Claude Code transcripts — what sessions actually loaded and read again and again.
@@ -1138,7 +1191,7 @@ async function cmdDashboard(args) {
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
-const COMMANDS = { stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

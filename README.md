@@ -109,6 +109,7 @@ relay gate <id>
 relay map [status|stamp]
 relay cost <id>
 relay report [--feature slug]
+relay order <id> [<id>…]
 relay stats [--check] [--since date] [--json]
 relay dashboard [--open]
 relay migrate [--dry-run] [--notes]

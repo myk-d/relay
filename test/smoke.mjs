@@ -222,6 +222,16 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('cost counts the worktree once, skips other projects', /Claude Code 1k tokens \(input 1k, output 200/.test(r.stdout), r.stdout + r.stderr);
 }
 
+// order: facts from the stories' task lists
+{
+	const sd = path.join(repo, 'docs/features/greet/stories');
+	fs.mkdirSync(sd, { recursive: true });
+	fs.writeFileSync(path.join(sd, 'G-1.md'), '# G-1\n\n## Tasks\n- G-2 — data — S — depends on: none\n- G-3 — UI — M — depends on: G-2\n\n## Test scenarios\n');
+	const r = relay(['order', 'G-3,G-2', 'X-9']);
+	check('order lists stories, dependencies and layers', /G-3 · greet · story G-1 · UI · depends on G-2 \(in this run\)/.test(r.out) && /by declared dependencies: G-2 → G-3/.test(r.out) && /X-9 · in no story/.test(r.out) && /different stories/.test(r.out), r.out);
+	fs.rmSync(path.join(repo, 'docs'), { recursive: true });
+}
+
 // report: two items worked on side by side in one session share its usage instead of each counting all of it
 {
 	relay(['state', 'O-1', 'init', '--title', 'one', '--agent', 'claude']);
