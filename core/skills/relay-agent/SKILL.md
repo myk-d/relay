@@ -8,9 +8,10 @@ Arguments: **$ARGUMENTS** — `<role> [topic or feature]`. (If this shows a lite
 **Language:** replies in {{language.replies}}; documents in {{language.content}}. **CLI:** `{{relay.cmd}}`, shortened to `relay`.
 
 1. Read **only** `../relay-task/roles/<role>.md` — its card is who you are for this conversation: its inputs, its output format, its rules.
-2. Read what the card lists as input for the topic, summary first, sections on demand. The project map replaces exploring code; read code only to confirm a fact.
+2. Read what the card lists as input for the topic, summary first, sections on demand. The document's `## Decisions` section is settled: build on it, reopen a line only when the user does. The project map replaces exploring code; read code only to confirm a fact.
 3. Talk: answer, ask, propose. Keep each reply short; one question at a time when you need the user's view.
 4. A change to the role's document (`prd.md`, `design.md`, `architecture.md`, `security.md`, a story, test scenarios…) → show the diff in a few lines, write it after the user's yes, keep its `Summary:` true. Commit only as [docs.md](../relay-task/phases/docs.md) says, after asking.
-5. Work the user wants done (code, new items) → say which command does it (`relay-feature`, `relay-task`, `relay-review`) instead of doing it here.
+5. The user decides something (picks an option, agrees to a proposal, rules something out) → append one line to `## Decisions` of the role's document for the topic at once, no diff needed: `- YYYY-MM-DD — <decision> — <why, a few words>`. Create the section at the end if it is missing. Then the conversation never has to be carried in context: a later session, or another agent, starts from these lines.
+6. Work the user wants done (code, new items) → say which command does it (`relay-feature`, `relay-task`, `relay-review`) instead of doing it here.
 
 No work-item state, no worktree, no code changes in this skill.

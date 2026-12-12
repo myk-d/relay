@@ -43,6 +43,8 @@ r = relay(['update']);
 check('update after config change', r.ok, r.out);
 r = relay(['update']);
 check('second update is a no-op', /0 written/.test(r.out), r.out);
+r = relay(['stats', '--check']);
+check('core skills within budget', r.ok && /within budget/.test(r.out), r.out);
 const generated = [];
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : generated.push(path.join(d, e.name))));
 ['.claude', '.agents'].forEach((d) => walk(path.join(repo, d)));
@@ -271,6 +273,7 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		fs.writeFileSync(path.join(repo, '.relay/roles/firmware.md'), '---\ndescription: Checks pin maps and power budgets.\ntier: small\n---\n# Role: firmware\nRead the pin map.\n');
 		fs.writeFileSync(path.join(repo, '.relay/roles/qa.md'), '# Role: qa (project)\nOnly manual steps.\n');
 		fs.writeFileSync(path.join(repo, '.relay/workflows/release.md'), '---\ndescription: Cut a release.\n---\n1. Bump the version.\n');
+		fs.writeFileSync(path.join(repo, '.relay/workflows/wordy.md'), `---\ndescription: ${'very '.repeat(120)}long\n---\nDo it.\n`);
 		fs.writeFileSync(path.join(repo, '.relay/roles/long.md'), Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n'));
 		const up = run(['update']).out;
 		const rd = (f) => fs.readFileSync(path.join(repo, f), 'utf8');
@@ -278,6 +281,9 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 		check('project card replaces a core agent', /qa \(project\)/.test(rd('.agents/skills/relay-task/roles/qa.md')));
 		check('project workflow becomes a command', /name: relay-release/.test(rd('.claude/skills/relay-release/SKILL.md')) && /Bump the version/.test(rd('.claude/skills/relay-release/SKILL.md')));
 		check('long agent card warned', /warn .*long\.md: 6\d lines/.test(up), up);
+		check('description over budget warned', /over budget: \.claude\/relay-wordy: description \d+ > \d+/.test(up), up);
+		const sj = JSON.parse(run(['stats', '--json']).out);
+		check('stats sizes skills and what every session carries', sj.targets['.claude'].skills['relay-task'].skill > 0 && sj.targets['.claude'].always > 0 && sj.over.length > 0, JSON.stringify(sj.over));
 		fs.rmSync(path.join(repo, '.relay/roles'), { recursive: true });
 		fs.rmSync(path.join(repo, '.relay/workflows'), { recursive: true });
 		run(['update']);
