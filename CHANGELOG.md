@@ -8,7 +8,7 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
-## Unreleased
+## 1.1.0 — 2026-12-13
 
 - **`relay-start`: a new project from nothing.** One command takes an idea through a brief, product and architecture docs and a stack choice to a skeleton that builds and tests, then the first feature, each step after your yes and resumable. `relay init` in an empty folder creates the git repository and points to it; `relay-help` and `relay-product` send new projects there.
 
