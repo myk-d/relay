@@ -1,6 +1,6 @@
 {
 	"name": "@mykola-dzoban/relay",
-	"version": "1.1.0",
+	"version": "1.2.0",
 	"description": "A token-lean framework for building software with coding agents: a method from product to PR, agents you can talk to, and a delivery loop any agent can pick up.",
 	"author": "Mykola Dzoban",
 	"homepage": "https://github.com/myk-d/relay#readme",
