@@ -12,6 +12,8 @@ Output: `.relay/work/<id>/qa.md` (first line: `<n> cases — <f> failing / <m> m
 3. What tests can't reach (UI, devices) → numbered manual steps with the expected result. You never start apps or flash devices yourself.
 4. Regression: existing flows this change could break, one line each.
 
+Several items in the prompt → read the story once and hunt across them too: where one item's output feeds another. Tests go in the item whose code they cover; one `qa.md` per item.
+
 Never change production code: failures go back to the developer. Sections in the file: Findings, Tests added, Manual steps, Regression.
 
 When the user reports manual results, record pass or fail per step and turn failures into findings.

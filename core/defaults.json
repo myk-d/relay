@@ -95,9 +95,6 @@
 		]
 	},
 	"checkpoints": {
-		"discover": "ask",
-		"design": "ask",
-		"spec": "ask",
 		"plan": "ask",
 		"commit": "ask"
 	},
