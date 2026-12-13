@@ -8,6 +8,10 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
+## 1.2.1 — 2026-12-13
+
+- README: a first screen for newcomers (what Relay solves, a dashboard demo, a quick start), measured numbers, a dashboard screenshot. No change to the CLI or the skills.
+
 ## 1.2.0 — 2026-12-13
 
 - **One review and one QA per story.** When several tasks of one story are checked in the same session, one reviewer and one qa agent cover them all, reading the story once and writing a file per task; mismatches between the tasks are reported on both. Two agent starts fewer for every extra task.
