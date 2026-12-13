@@ -32,7 +32,7 @@ Measured with `relay stats` and `relay cost` on a real React + Firebase app; you
 |---|---|
 | What Relay adds to every Claude Code session | **≈ 1.3k tokens** (descriptions of 12 skills and 10 agents), of a ≈ 40k-token start that is mostly the agent's own prompt and tools |
 | `relay-task` when it runs | ≈ 2.2k tokens of instructions; agents read the task's story and linked sections, not the whole codebase |
-| Cache reads per small task, before and after the builder subagent | **2.45M → 1.65M (−33%)**: the session you talk to keeps plans and summaries, a fresh subagent does the build. UI tasks with a full review and QA cost more: 2.75M each on the last pair measured. |
+| Cache reads per small task, before and after the builder subagent | **2.45M → 1.65M (−33%)** (cache reads: the agent re-reading its context on each step, billed at about a tenth of the price of regular input tokens): the session you talk to keeps plans and summaries, a fresh subagent does the build. UI tasks with a full review and QA cost more: 2.75M each on the last pair measured. |
 | Dependencies | 0 |
 
 Every session re-reads its whole context on each step, so a long session is the biggest cost; Relay keeps sessions short (one task each, a fresh builder, a warning at 150k) and moves the mechanical work into the CLI.
