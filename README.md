@@ -7,11 +7,39 @@
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f59e0b" alt="MIT license"></a>
 </p>
 
-**A token-lean framework for building software with coding agents: a method from product to PR, agents you can talk to, and a delivery loop any agent can pick up where another stopped.**
+**Build software with coding agents the way a small team would: plan once, then ship one task per session, each ending in a pull request you review.**
 
-Relay gives your coding agents — Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Copilot — one method. Six phases (map, product, requirements, solution, breakdown, delivery) each leave a short document that the next phase reads instead of the code or the chat. Features become epics, epics hold stories, stories become tasks, and an agent works one task per session with its context taken from the task's story and the documents it links. The mechanical parts — state, phase changes, the check gate, worktrees, token accounting — are a small CLI, so agents spend tokens only where judgement is needed.
+Coding agents are fast, but on a real project they re-read the code on every step, forget yesterday's decisions, and leave you with one long chat instead of reviewable work. Relay gives them a method and a small CLI: every phase leaves a short document the next one reads instead of the code, every task runs in its own worktree behind a test gate, and any agent can pick up where another stopped.
 
-> Status: 1.0 — stable config and commands; see [CHANGELOG.md](CHANGELOG.md) for what each version changes. New here? [Getting started](docs/guide.md). The method: [docs/method.md](docs/method.md). Every setting: [docs/config.md](docs/config.md). The method end to end (`relay-feature` for requirements, solution and breakdown; `relay-task`, `relay-continue`, `relay-run` for delivery), talking to agents (`relay-agent`), `relay-help`, the project map, product docs, feature review, PR comments, nine agents, six coding agents, six trackers and a local dashboard work today; packs of agents and workflows are being built.
+<p align="center"><img src="docs/img/dashboard.gif" alt="Relay's dashboard on a demo project: a feature split into tasks moves from ready through build and verify to done, with a question waiting for the user" width="100%"></p>
+
+## Quick start
+
+```bash
+npm install -g @mykola-dzoban/relay
+cd my-project            # an existing project, or an empty folder
+relay init --agents claude
+relay doctor
+```
+
+Then, in your agent: `relay-start` for a new project, `relay-feature <idea>` for a feature, `relay-task <id or description>` for a task. Or let your agent install it: *"Install Relay by following https://github.com/myk-d/relay/blob/main/INSTALL.md"*. The full walk-through: [Getting started](docs/guide.md).
+
+## In numbers
+
+Measured with `relay stats` and `relay cost` on a real React + Firebase app; your numbers will differ.
+
+| | |
+|---|---|
+| What Relay adds to every Claude Code session | **≈ 1.3k tokens** (descriptions of 12 skills and 10 agents), of a ≈ 40k-token start that is mostly the agent's own prompt and tools |
+| `relay-task` when it runs | ≈ 2.2k tokens of instructions; agents read the task's story and linked sections, not the whole codebase |
+| Cache reads per small task, before and after the builder subagent | **2.45M → 1.65M (−33%)**: the session you talk to keeps plans and summaries, a fresh subagent does the build. UI tasks with a full review and QA cost more: 2.75M each on the last pair measured. |
+| Dependencies | 0 |
+
+Every session re-reads its whole context on each step, so a long session is the biggest cost; Relay keeps sessions short (one task each, a fresh builder, a warning at 150k) and moves the mechanical work into the CLI.
+
+## What works today
+
+Version 1.x: the method end to end — a new project from nothing (`relay-start`), requirements, solution and breakdown (`relay-feature`), delivery (`relay-task`, `relay-continue`, `relay-run`), talking to agents (`relay-agent`), `relay-help`, the project map, product docs, feature review, PR comments and retros; nine agents, six coding agents, six trackers and a local dashboard. More: [the method](docs/method.md), [every setting](docs/config.md), [what changed](CHANGELOG.md).
 
 ## The method in one screen
 
@@ -23,22 +51,6 @@ Relay gives your coding agents — Claude Code, Codex, Antigravity, Gemini CLI, 
 | 1. Product | `docs/product.md`, `docs/architecture.md` | `relay-product` |
 | 2–4. Requirements, solution, breakdown | `prd.md`, `design.md`, stories and tasks | `relay-feature` |
 | 5. Delivery | code, tests, PR | `relay-task`, `relay-continue`, `relay-run` |
-
-## Install
-
-Open your agent in your project and say:
-
-> Install Relay by following https://github.com/myk-d/relay/blob/main/INSTALL.md
-
-The agent clones Relay, asks a few questions (agents, tracker, base branch, languages) and generates the skills. By hand:
-
-```bash
-npm install -g @mykola-dzoban/relay
-cd my-project
-relay init --agents claude,codex --tracker none --vcs github
-```
-
-Or from a clone: `git clone https://github.com/myk-d/relay ~/.relay/relay`, then `node ~/.relay/relay/bin/relay.mjs init …`.
 
 ## Use
 
@@ -91,6 +103,8 @@ Each agent is a card of at most 40 lines — inputs, output format, rules, no pe
 - **Your own integrations.** Private instructions in `~/.relay/integrations/`, enabled per project in an uncommitted file; skills only call `relay hooks <event>`, so nothing about them reaches the repo.
 - **Updates keep your edits.** Edit a generated skill or card as you like: `relay update` merges Relay's new version into it (three-way, from the version it was made from). Where your edit and Relay's change touch the same lines, your file stays as it is and the new version waits in `.relay/conflicts/` for you to merge; `--force` overwrites. For lasting changes, prefer `.relay/roles/` and `.relay/workflows/` or the config.
 - **Session size warning.** For Claude Code, `relay update` adds a hook to `.claude/settings.local.json` (never committed): when a session's context passes 150k tokens, every prompt shows a one-line warning to `/clear` and continue with `relay-continue`. A long session was the biggest token cost we measured. Change or turn off with `"contextWarn"` in `.relay/local.json` (`0` = off).
+<p align="center"><img src="docs/img/dashboard.png" alt="The Relay dashboard: columns needs you, ready, define, plan, build, verify, ship and done, each card with its task, summary, agent and gate result" width="100%"></p>
+
 - **Dashboard.** `relay dashboard --open` — a local board of every item in all your Relay projects: what needs you, what is paused and who can continue it, gate results, PRs, tokens per item. It starts by itself in the background when work on an item begins (once; a running one is reused — off with `"dashboard": false` in `.relay/local.json`). From an item you can set its status or answer the agent's question; the answer goes into the handoff and `relay-continue` picks it up.
 - **Cost.** `relay cost <id>` sums Claude Code tokens for the item from local transcripts. `relay stats` shows what Relay itself costs in context: what every session carries (skill and agent descriptions), the size of each skill, which skills sessions loaded and which files they read again and again. Core skills have size budgets (`core/budgets.json`); `relay update` warns when a project's own agents or workflows pass them.
 - **Shared setup.** The config, the generated skills and your project's own agents and workflows are committed, so the whole team works the same way; skills run the CLI as `npx -y @mykola-dzoban/relay@<version>`. Work-item state and per-machine settings stay local. `relay init --local-files` keeps everything out of git.
