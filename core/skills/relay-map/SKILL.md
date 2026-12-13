@@ -22,8 +22,8 @@ The map lives in `.relay/map/` (local, never committed):
    - choose 3–12 modules by responsibility (not one per folder) and write `map.json` with their path globs; every source file should fall into one module;
    - per module read only entry points and public surfaces (exports, routes, components, schemas) and write its card;
    - write `overview.md`.
-3. **stale** → rewrite only the listed modules' cards from their changed files (`git diff --stat <map commit>`), add new files to modules (or a new module) in `map.json`, touch `overview.md` only if the stack, commands or structure changed.
-4. `relay map stamp` — records the current commit. `relay map status` must now print `fresh`.
+3. **stale** → `relay map status --files` lists, per stale module, the files added (A), changed (M) and deleted (D) since its card. Read only those files and the card, and fix only the card lines they make wrong (entry points, data, dependencies, notes); a deleted file → drop what the card says about it. Files outside modules → add each to a module's `paths` in `map.json`, or a new module with its own card. Touch `overview.md` only if the stack, commands or structure changed.
+4. Stamp: only the cards you refreshed → `relay map stamp <module> [<module>…]`; a new build, new modules or a changed overview → `relay map stamp`. `relay map status` must now print `fresh`.
 
 ## overview.md
 

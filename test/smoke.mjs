@@ -283,6 +283,20 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	sh('git', ['commit', '-qm', 'change']);
 	r = relay(['map', 'status']);
 	check('map stale names the module and outside files', /^stale: core; 1 file/.test(r.out), r.out);
+	r = relay(['map', 'status', '--files']);
+	check('map status --files lists changed files per module and outside', /core:\n\s+[AM] check\.js/.test(r.out) && /outside modules[^\n]*\n\s+[AM] README\.md/.test(r.out), r.out);
+	// Two modules; refreshing one card leaves the other stale.
+	const mj = JSON.parse(fs.readFileSync(path.join(md, 'map.json'), 'utf8'));
+	mj.modules.push({ name: 'docs', paths: ['*.md'] });
+	fs.writeFileSync(path.join(md, 'map.json'), JSON.stringify(mj));
+	fs.writeFileSync(path.join(md, 'modules', 'docs.md'), '# docs\n');
+	r = relay(['map', 'stamp', 'core']);
+	check('stamp one module', r.ok && /stamped core/.test(r.out), r.out);
+	r = relay(['map', 'status']);
+	check('the other module stays stale', /^stale: docs; 0 file/.test(r.out), r.out);
+	check('unknown module refused', !relay(['map', 'stamp', 'nope']).ok);
+	relay(['map', 'stamp', 'docs']);
+	check('fresh after stamping both', /^fresh/.test(relay(['map', 'status']).out));
 }
 
 // cost from a fake Claude Code transcript

@@ -108,7 +108,7 @@ relay state <id> init|get|lock|unlock|advance|track|status|set|log
 relay track [<id>] --files a,b --text-file f
 relay worktree <id> [--slug words]
 relay gate <id>
-relay map [status|stamp]
+relay map [status [--files] | stamp [module…]]
 relay cost <id>
 relay report [--feature slug]
 relay order <id> [<id>…]
