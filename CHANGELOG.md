@@ -8,7 +8,7 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
-## 1.0.0 — unreleased
+## 1.0.0 — 2026-12-13
 
 ### Delivery
 - **Builder subagent.** In Claude Code each task is built and gated in a `relay-builder` subagent with a fresh context, on the medium tier (Sonnet) and on the large one for risky or hard tasks. The main session keeps only the plan and the summaries, and continues the same builder for fixes and answers. `taskSubagent`, `builderTier`.
