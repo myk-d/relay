@@ -1,0 +1,44 @@
+# Changelog
+
+Relay follows [semantic versioning](https://semver.org/). From 1.0:
+
+- **Major** (2.0): something you set up stops working as it did — a config key renamed or removed, a command or skill renamed, a change in what is committed — or `relay update` would overwrite your own agents and workflows. The notes say what to change.
+- **Minor** (1.1): new commands, skills, agents, config keys or adapters; changes in how skills work that need no action from you. Run `relay update`.
+- **Patch** (1.0.1): fixes.
+
+Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
+
+## 1.0.0 — unreleased
+
+### Delivery
+- **Builder subagent.** In Claude Code each task is built and gated in a `relay-builder` subagent with a fresh context, on the medium tier (Sonnet) and on the large one for risky or hard tasks. The main session keeps only the plan and the summaries, and continues the same builder for fixes and answers. `taskSubagent`, `builderTier`.
+- **A planned task goes straight to the builder**, which reads the task, its story and the linked sections itself.
+- **Several tasks at once.** `relay-run` reads each task and its story, decides the order and which builders can run side by side (no dependency, no shared files), and tells each builder what it builds on and what runs alongside. New `relay order <ids>`: each task's story, declared dependencies and where they stand.
+- **Dependent tasks start from their dependency's branch.** `relay worktree` reads `depends on` from the story: an unmerged dependency with a branch becomes the base.
+- **QA hunts for bugs.** The qa agent tries to break the change: it finds unusual cases, writes and runs edge-case tests, and reports failures.
+- **Fewer automatic reviews.** `relay-run` runs only the reviews `relay-task` would run without asking.
+- **Decisions log** in `relay-agent`: each decision is written down as it is made.
+- **The gate prints the error lines** of a failing check, not only its tail.
+
+### Setup and updates
+- **Shared setup.** The config, the manifest and the generated skills are committed by default, and skills run the CLI as `npx -y @mykola-dzoban/relay@<version>`. `relay init --local-files` keeps everything local.
+- **`relay update` keeps your edits.** A generated file you edited gets a three-way merge with Relay's change; where both touch the same lines your file stays and the new version goes to `.relay/conflicts/`.
+- **`relay doctor`** checks tools, sign-ins (never reading a token), gate commands, `copyLocal`, worktrees and generated files, says what to do for each problem and exits 1 while one blocks work.
+
+### Cost
+- **`relay stats`**: what every session carries, each skill's size, which skills sessions loaded and which files they re-read. Size budgets for core skills (`core/budgets.json`), checked in the tests and on `update`.
+- **`relay report`** counts time from when work started, credits the agent that did it, and splits a session shared by overlapping items between them.
+
+### Fixes
+- Roles write their files in the main checkout, not inside the task's worktree.
+- `relay worktree` copied no local files in repos with a large `node_modules`.
+- macOS and Windows: paths compared in their real form (links, short names), so reports and the session size warning work there; the dashboard finds its files and no longer keeps the project folder busy.
+- `relay migrate` no longer doubles the "Before calling it done:" prefix.
+
+### Project
+- Tests run on Linux, macOS and Windows, Node 20 to 24.
+- Docs: [getting started](docs/guide.md), [configuration](docs/config.md).
+
+## 0.6.0 — 2026-12-12
+
+First release on npm: the method from map to PR (`relay-map`, `relay-product`, `relay-feature`, `relay-task`, `relay-continue`, `relay-run`, `relay-agent`, `relay-review`, `relay-pr-comments`, `relay-retro`, `relay-help`), nine agents, six coding agents, six trackers, worktrees, the gate, the dashboard and token accounting.

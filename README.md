@@ -11,7 +11,7 @@
 
 Relay gives your coding agents — Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Copilot — one method. Six phases (map, product, requirements, solution, breakdown, delivery) each leave a short document that the next phase reads instead of the code or the chat. Features become epics, epics hold stories, stories become tasks, and an agent works one task per session with its context taken from the task's story and the documents it links. The mechanical parts — state, phase changes, the check gate, worktrees, token accounting — are a small CLI, so agents spend tokens only where judgement is needed.
 
-> Status: early (0.6). Read the method in [docs/method.md](docs/method.md). The method end to end (`relay-feature` for requirements, solution and breakdown; `relay-task`, `relay-continue`, `relay-run` for delivery), talking to agents (`relay-agent`), `relay-help`, the project map, product docs, feature review, PR comments, nine agents, six coding agents, six trackers and a local dashboard work today; packs of agents and workflows are being built.
+> Status: early (0.6). New here? [Getting started](docs/guide.md). The method: [docs/method.md](docs/method.md). Every setting: [docs/config.md](docs/config.md). What changed: [CHANGELOG.md](CHANGELOG.md). The method end to end (`relay-feature` for requirements, solution and breakdown; `relay-task`, `relay-continue`, `relay-run` for delivery), talking to agents (`relay-agent`), `relay-help`, the project map, product docs, feature review, PR comments, nine agents, six coding agents, six trackers and a local dashboard work today; packs of agents and workflows are being built.
 
 ## The method in one screen
 
@@ -121,7 +121,7 @@ relay integration [list|add|remove]
 
 ## Configuration
 
-`.relay/config.json` overrides `core/defaults.json`: agents, languages, tracker (`none` | `github`), code flow (`github` PRs | `local` commits), base branch and branch pattern, checks, protected paths, local files copied into worktrees, track thresholds and risky patterns, checkpoints, review policy, model tiers (`small` / `medium` / `large`) per agent.
+`.relay/config.json` overrides `core/defaults.json`: agents, languages, tracker (`none`, `github`, `gitlab`, `jira`, `linear`, `azure`, `private`), code host (`github`, `gitlab`, `azure` PRs or `local` commits), base branch and branch pattern, the gate's checks, protected paths, local files copied into worktrees, track thresholds and risky patterns, checkpoints, autonomy limits, review policy, roles and model tiers. Every key, its default and an example: [docs/config.md](docs/config.md).
 
 ## Contributing and security
 

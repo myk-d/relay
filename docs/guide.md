@@ -1,0 +1,134 @@
+# Getting started
+
+From an empty setup to your first merged task. About 20 minutes, most of it your agent's work. For what Relay is and why, read [method.md](method.md); for every setting, [config.md](config.md).
+
+## 1. What you need
+
+- Node.js 20 or newer and git.
+- A coding agent: Claude Code, Codex, Antigravity, Gemini CLI, Cursor or Copilot. Several at once is fine.
+- For pull requests: the CLI of your code host, signed in (`gh auth login`, `glab auth login` or `az login`). Without one, Relay works with local commits.
+- A project with a build or test command. Relay's gate runs it before anything is called done.
+
+## 2. Install
+
+In your agent, inside the project:
+
+> Install Relay by following https://github.com/myk-d/relay/blob/main/INSTALL.md
+
+It asks only what it can't detect (which agents, the tracker, the base branch, the languages for replies and documents), writes `.relay/config.json` and generates the skills. By hand it is:
+
+```bash
+npm install -g @mykola-dzoban/relay
+cd my-project
+relay init --agents claude,codex --tracker github --repo me/app
+```
+
+Then check that everything a session needs is there:
+
+```bash
+relay doctor
+```
+
+Every line is ✓, ⚠ or ✗, and every ⚠ and ✗ says what to do. Fix the ✗ lines first; `doctor` exits 1 while any is left. Commit `.relay/config.json` and the generated skills so your team gets the same setup (`relay init --local-files` keeps all of it out of git instead).
+
+## 3. Teach it the project (once)
+
+```
+relay-map
+```
+
+The agent writes `.relay/map/`: a short overview and one card per module. Every later role reads the map instead of exploring the code, which is where most tokens go otherwise. `relay map status` tells which modules changed since, so a refresh redoes only those.
+
+If the project has no product or architecture notes yet:
+
+```
+relay-product
+```
+
+writes `docs/product.md` and `docs/architecture.md` from the map and at most five questions.
+
+## 4. A small change: one task
+
+```
+relay-task add a dark mode toggle
+```
+
+or with a tracker item: `relay-task 42`. What happens:
+
+1. **Context and track.** The agent reads the item, then `relay track` suggests a track from cheap signals (files, risky paths and words): `quick`, `standard` or `full`. You confirm.
+2. **Plan.** A short plan with numbered acceptance criteria. It waits for your yes (`checkpoints.plan`).
+3. **Build.** `relay worktree` creates a branch and a worktree, and copies the local files git doesn't carry (`copyLocal`, such as `.env`). Tests first, then the code. In Claude Code this runs in a `relay-builder` subagent with a fresh context.
+4. **Gate.** `relay gate` runs build, lint and test from the main checkout's config and checks protected files. Red → the builder fixes it, up to `fixAttempts` times.
+5. **Review and QA** when the change is risky or your config asks for them: a reviewer that has never seen the change, and a QA agent that tries to break it with edge-case tests.
+6. **Commit and PR.** The commit waits for your yes (`checkpoints.commit`); opening a PR always asks first. You merge.
+
+Every step is written to `.relay/work/<id>/handoff.md` and `state.json`. If a session ends, any agent continues with:
+
+```
+relay-continue 42
+```
+
+## 5. A feature: plan once, deliver in tasks
+
+```
+relay-feature shared shopping lists
+```
+
+Three phases, each after your yes:
+
+1. **Requirements:** the product agent writes `docs/features/<slug>/prd.md` with acceptance criteria. Add the challenger with `relay-agent challenger` if you want hard questions asked.
+2. **Solution:** the architect writes `design.md`; ux, data and security add their sections when the feature needs them.
+3. **Breakdown:** the lead writes stories (what the user gets) and tasks (one agent, one session, one PR). Each task names the task it depends on.
+
+Then deliver task by task, each in a fresh session:
+
+```
+relay-task 101
+```
+
+A task whose dependency isn't merged yet starts from that task's branch, so its code is there from the first build.
+
+## 6. Several tasks unattended
+
+```
+relay-run 101 102 103
+```
+
+For small, clear, non-risky tasks. The session reads each task and its story, decides the order and what can run side by side, and runs `relay auto` on each: only tasks that pass (quick or standard track, numbered criteria, a gate command, nothing risky, few files) go on alone. Each ends as a committed branch; the report lists what needs you and the PRs to open. It never merges, pushes to the base branch, deploys or opens a PR.
+
+## 7. Talk to one agent
+
+```
+relay-agent architect
+```
+
+Ask it anything about its document; it updates the document after your yes and records each decision. `relay-help` tells where the project stands and the one command to run next.
+
+## 8. Watch it
+
+```bash
+relay dashboard --open
+```
+
+A local board of every item in all your Relay projects: what needs you, what is paused and who can continue it, gate results, PRs and tokens. It starts by itself when work on an item begins.
+
+- `relay cost <id>`: Claude Code tokens for one item.
+- `relay report --feature <slug>`: time, gate failures, waits and tokens per task; `relay-retro <slug>` turns it into rule and agent changes you approve.
+- `relay stats`: what Relay itself costs in context.
+
+## 9. Make it yours
+
+- **Rules** in `.relay/config.json` (`rules`) reach every skill and the builder: "never deploy", "domain logic stays pure", "every new collection goes into backups".
+- **Your own agent** or a replacement for a core one: a card in `.relay/roles/<name>.md`. **Your own command:** `.relay/workflows/<name>.md` becomes `relay-<name>`.
+- **Edit a generated skill** directly if you must: `relay update` merges Relay's later changes into your edit, and puts the new version in `.relay/conflicts/` when both touch the same lines.
+- **Private integrations** (a personal tracker, a time log) live in `~/.relay/integrations/` and never reach the repo.
+
+## 10. Updating Relay
+
+```bash
+npm install -g @mykola-dzoban/relay
+relay update
+relay doctor
+```
+
+`update` regenerates the skills from your config and keeps your edits. In a repo that commits Relay's files, commit the result so the team gets the same version.
