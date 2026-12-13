@@ -46,6 +46,7 @@ In your agent:
 
 | Say | What happens |
 |---|---|
+| `relay-start` or `relay-start <idea>` | a new project from nothing: idea → brief → product → architecture and stack → a skeleton that builds and tests → the first feature, each step after your yes |
 | `relay-task 42` or `relay-task add a dark mode toggle` | context → track and plan (waits for your yes) → worktree → tests first → code → gate → review if risky → commit and draft PR (asks first) |
 | `relay-feature shared shopping lists` | requirements (product, optional challenger) → solution (architect, data, ux, security) → stories and tasks (lead), each phase after your yes; then each task with `relay-task` in its own session |
 | `relay-agent architect` | talk to one agent; it reads its inputs and updates its own document after your yes |

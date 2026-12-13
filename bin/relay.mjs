@@ -418,7 +418,13 @@ function detectChecks(root) {
 	return { build: '', lint: '', test: '' };
 }
 function cmdInit(args) {
-	const root = mainCheckout(args.project ?? process.cwd());
+	// A new project starts in an empty folder: give it a repository first, so worktrees and the gate work from day one.
+	const dir = path.resolve(args.project ?? process.cwd());
+	if (!tryGit(dir, ['rev-parse', '--git-dir'])) {
+		git(dir, ['init', '-q', '-b', args.base ?? 'main']);
+		console.log(`git repository created in ${slash(dir)} (branch ${args.base ?? 'main'})`);
+	}
+	const root = mainCheckout(dir);
 	const f = configFile(root);
 	if (exists(f) && !args.force) die(`${f} already exists. Edit it and run \`relay update\`, or pass --force to start over.`);
 	const remote = detectRemote(root);
@@ -460,6 +466,7 @@ function cmdInit(args) {
 	writeJson(f, cfg);
 	console.log(`wrote ${path.relative(root, f)} — agents ${cfg.agents.join(', ')}, tracker ${cfg.tracker.type}, vcs ${cfg.vcs.type}, base ${base}`);
 	console.log(`checks: build ${cfg.checks.build || '—'} · lint ${cfg.checks.lint || '—'} · test ${cfg.checks.test || '—'}`);
+	if (!cfg.checks.build && !cfg.checks.test) console.log('no build or test command found: a new project? In your agent say relay-start — from the idea to a project that builds, then the first feature.');
 	cmdUpdate({ project: root });
 }
 

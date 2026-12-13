@@ -25,7 +25,11 @@ git clone https://github.com/myk-d/relay ~/.relay/relay
 
 Then check it: `node <relay>/bin/relay.mjs version` and `npm --prefix <relay> test` (must end with `all checks passed`; it writes only to temp folders). Needs git and Node ≥ 20.
 
-## 1a. Moving from factory
+## 1a. A new project (empty folder)
+
+No code yet → it's a new project. Ask only agents, tracker and languages (step 2), run `init` here (it creates the git repository when there is none), go on with steps 4–5: `relay doctor` warns that there is no build or test command, which is expected until `relay-start` builds the skeleton. In the report, say the next step is `relay-start` in the agent — from the idea to a brief, product and architecture docs, a skeleton that builds and tests, then the first feature.
+
+## 1b. Moving from factory
 
 The project has `.factory/config.json` → don't run `init`. Run `node <relay>/bin/relay.mjs migrate --dry-run`, show the user the result, and after their yes `migrate --notes`: it writes `.relay/config.json`, turns a tracker Relay has no adapter for into a private integration, carries project rules and extra checks into `relay-task`, and moves open task notes into `.relay/work/`. Then go on with step 3's questions about checks and step 5. Tell the user the old factory skills stay until their open factory work is finished.
 
@@ -106,7 +110,7 @@ If the user wants Relay to stay on this machine only, run `init` with `--local-f
 
 ## 7. Report
 
-A short checklist in the user's language: Relay version and test result; agents and where their files are; tracker, code flow, base branch; checks (build, lint, test); missing tools with install commands; how to start: `relay-task <id or description>` in the agent; `relay-run <ids>` for small items on their own; `relay-map` once to map the project; `relay dashboard --open` for a board of all items; when a limit runs out, `relay-continue <id>` in another agent.
+A short checklist in the user's language: Relay version and test result; agents and where their files are; tracker, code flow, base branch; checks (build, lint, test); missing tools with install commands; how to start: `relay-start` for a new project, `relay-task <id or description>` in the agent; `relay-run <ids>` for small items on their own; `relay-map` once to map the project; `relay dashboard --open` for a board of all items; when a limit runs out, `relay-continue <id>` in another agent.
 
 ## Updating later
 

@@ -31,6 +31,24 @@ relay doctor
 
 Every line is ✓, ⚠ or ✗, and every ⚠ and ✗ says what to do. Fix the ✗ lines first; `doctor` exits 1 while any is left. Commit `.relay/config.json` and the generated skills so your team gets the same setup (`relay init --local-files` keeps all of it out of git instead).
 
+## Starting from nothing
+
+No code yet, maybe not even a clear idea? Install Relay in an empty folder (`relay init` creates the git repository), then:
+
+```
+relay-start a habit tracker for people who forget to drink water
+```
+
+Five steps, each ending in a file, with your yes where it matters:
+
+1. **Idea → `docs/brief.md`.** A conversation in short rounds: the problem and who has it, what they use today, the smallest useful version, what's out of it, how you'll know it works. A vague idea gets 2–3 directions to pick from.
+2. **Product → `docs/product.md`** and a features index with the MVP features in the order to build them.
+3. **Architecture and stack → `docs/architecture.md`.** It asks what you know and where it will run, then picks a stack with a reason for each choice.
+4. **Skeleton.** The stack's own generator, one passing smoke test, `checks` and `rules` written into the config, `relay doctor` green, a commit after your yes.
+5. **First feature** with `relay-feature`.
+
+Stop at any point and run `relay-start` again: it continues from the first missing file. Then go on from step 5 below.
+
 ## 3. Teach it the project (once)
 
 ```
