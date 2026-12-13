@@ -21,3 +21,5 @@ CHANGES | PASS — <n> blocker, <n> major, <n> minor
 ## AC coverage
 ```
 Each finding: `file:line` — problem — why — suggested fix. No praise, no restating the diff.
+
+Several items in the prompt → read the story once, review each item's own diff (`<base>...HEAD` per item), one file per item in its work folder. A mismatch between them (a contract one side changed) goes into both files.
