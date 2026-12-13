@@ -12,6 +12,7 @@ Skills in a repo that commits Relay's files run the CLI pinned to the version th
 
 - **One review and one QA per story.** When several tasks of one story are checked in the same session, one reviewer and one qa agent cover them all, reading the story once and writing a file per task; mismatches between the tasks are reported on both. Two agent starts fewer for every extra task.
 - Removed `checkpoints.discover`, `design` and `spec` from the defaults: nothing read them. Configs that still set them keep working.
+- **Incremental project map.** `relay map status --files` lists, per stale module, the files added, changed and deleted since its card, and the new files outside any module; `relay-map` reads only those and fixes only the card lines they make wrong. `relay map stamp <module…>` marks just the refreshed cards, so the others stay stale until their turn.
 
 ## 1.1.0 — 2026-12-13
 

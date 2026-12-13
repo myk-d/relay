@@ -761,12 +761,24 @@ function cmdMap(args) {
 		if (!Array.isArray(m.modules) || !m.modules.length) die('map.json needs "modules": [{ "name", "paths": [globs] }]');
 		const missing = m.modules.filter((x) => !exists(path.join(dir, 'modules', `${x.name}.md`))).map((x) => x.name);
 		if (missing.length) die(`missing module cards: ${missing.map((n) => `modules/${n}.md`).join(', ')}`);
-		m.commit = git(root, ['rev-parse', 'HEAD']);
+		const head = git(root, ['rev-parse', 'HEAD']);
+		// `stamp <module…>` marks only the cards refreshed; plain `stamp` the whole map.
+		const names = args._.slice(1).flatMap((a) => a.split(',')).filter(Boolean);
+		if (names.length) {
+			if (!m.commit) die('stamp the whole map first: relay map stamp');
+			const unknown = names.filter((n) => !m.modules.some((x) => x.name === n));
+			if (unknown.length) die(`no module ${unknown.join(', ')} in map.json`);
+			for (const x of m.modules) if (names.includes(x.name)) { x.commit = head; x.at = now(); }
+			writeJson(mf, m);
+			return console.log(`stamped ${names.join(', ')} at ${head.slice(0, 8)}`);
+		}
+		for (const x of m.modules) { delete x.commit; delete x.at; }
+		m.commit = head;
 		m.at = now();
 		writeJson(mf, m);
 		return console.log(`map stamped at ${m.commit.slice(0, 8)} — ${m.modules.length} modules`);
 	}
-	if (action !== 'status') die(`unknown map action "${action}" (status | stamp)`);
+	if (action !== 'status') die(`unknown map action "${action}" (status [--files] | stamp [module…])`);
 	if (!exists(mf) || !exists(path.join(dir, 'overview.md'))) return console.log('missing — run the relay-map skill');
 	const m = readJson(mf);
 	if (!m.commit) return console.log('missing — map.json has no commit; finish the relay-map skill with `relay map stamp`');
@@ -774,16 +786,29 @@ function cmdMap(args) {
 	// Relay's own committed files (config, manifest, generated skills) say nothing about the code.
 	let gen = {};
 	try { gen = readJson(path.join(root, '.relay', 'manifest.json')).files ?? {}; } catch {}
-	const changed = (tryGit(root, ['diff', '--name-only', m.commit, 'HEAD']) ?? '').split('\n').filter((f) => f && !f.startsWith('.relay/') && !gen[f] && !/(^|\/)(skills\/relay-[^/]+\/|agents\/relay-[^/]+\.md$)/.test(f));
-	if (!changed.length) return console.log(`fresh — ${m.modules.length} modules at ${m.commit.slice(0, 8)}`);
-	const hit = new Set();
-	let outside = 0;
-	for (const f of changed) {
-		const mods = m.modules.filter((x) => matchesAny(f, x.paths ?? []));
-		if (!mods.length) outside++;
-		mods.forEach((x) => hit.add(x.name));
+	const ours = (f) => f && !f.startsWith('.relay/') && !gen[f] && !/(^|\/)(skills\/relay-[^/]+\/|agents\/relay-[^/]+\.md$)/.test(f);
+	// Each module is compared with the commit its card was last written at (its own stamp, else the map's),
+	// so refreshing some cards leaves the others' state alone.
+	const diffs = new Map();
+	const since = (c) => {
+		if (!diffs.has(c)) diffs.set(c, tryGit(root, ['cat-file', '-e', `${c}^{commit}`]) === null ? null
+			: (tryGit(root, ['diff', '--name-status', '--no-renames', c, 'HEAD']) ?? '').split('\n').filter(Boolean).map((l) => { const [s, f] = l.split('\t'); return { s: s[0], f }; }).filter((x) => ours(x.f)));
+		return diffs.get(c);
+	};
+	const stale = [];
+	for (const x of m.modules) {
+		const d = since(x.commit ?? m.commit);
+		const files = d === null ? null : d.filter((c) => matchesAny(c.f, x.paths ?? []));
+		if (files === null || files.length) stale.push({ name: x.name, files });
 	}
-	console.log(`stale: ${[...hit].join(', ') || 'no module'}; ${outside} file(s) outside modules; ${changed.length} file(s) changed since ${m.commit.slice(0, 8)}`);
+	const outside = since(m.commit).filter((c) => c.s !== 'D' && !m.modules.some((x) => matchesAny(c.f, x.paths ?? [])));
+	if (!stale.length && !outside.length) return console.log(`fresh — ${m.modules.length} modules at ${m.commit.slice(0, 8)}`);
+	console.log(`stale: ${stale.map((x) => x.name).join(', ') || 'no module'}; ${outside.length} file(s) outside modules`);
+	if (!args.files) return;
+	// What to read for the refresh: only these files and the card, never the whole module again.
+	const show = (list) => list.slice(0, 40).map((c) => `${c.s} ${c.f}`).join('\n    ') + (list.length > 40 ? `\n    … ${list.length - 40} more` : '');
+	for (const x of stale) console.log(`  ${x.name}:${x.files === null ? ' its stamp is gone — rebuild the card' : `\n    ${show(x.files)}`}`);
+	if (outside.length) console.log(`  outside modules (add each to a module in map.json, or a new one):\n    ${show(outside)}`);
 }
 
 // ---------- cost ----------
@@ -1343,7 +1368,7 @@ const HELP = `relay ${VERSION}
   gate <id> [--all]                                protected files + build, lint, test from the main checkout's config
   state <id> init … [--phase build --feature slug --parent id --ready]   a planned task: status ready, no lock, until an agent picks it up
   state <id> split S-2,S-3                         close a feature item in its plan phase, recording its stories
-  map [status|stamp]                               is the project map fresh; record its commit after relay-map wrote it
+  map [status [--files] | stamp [module…]]         is the map fresh, which files changed per module; record its commit
   auto <id>                                        may this item run without stopping (autonomy rules)
   hooks <tracker|start|waiting|pr|done> [<id>]            your private integrations to follow at this event
   integration [list | add <name> [--file f.md] | remove <name>]   enable your own integrations here (never committed)
