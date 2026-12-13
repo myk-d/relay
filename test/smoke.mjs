@@ -311,6 +311,16 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('cost counts the worktree once, skips other projects', /Claude Code 1k tokens \(input 1k, output 200/.test(r.stdout), r.stdout + r.stderr);
 }
 
+// agent names: "claude-code" is stored as "claude", so its work in the main checkout counts as Claude Code's
+{
+	relay(['state', 'A-1', 'init', '--title', 'alias', '--agent', 'Claude-Code']);
+	const st = JSON.parse(relay(['state', 'A-1', 'get', '--json']).out);
+	check('agent alias stored as claude', st.history.at(-1).agent === 'claude' && st.lastAgent === 'claude', JSON.stringify(st.history));
+	const r = relay(['cost', 'A-1']);
+	check('no alias listed as another agent', !/also worked on/.test(r.out), r.out);
+	fs.rmSync(path.join(repo, '.relay/work/A-1'), { recursive: true });
+}
+
 // order: facts from the stories' task lists
 {
 	const sd = path.join(repo, 'docs/features/greet/stories');

@@ -8,6 +8,11 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
+## Unreleased
+
+- **Token counts for agents that name themselves differently.** An agent that passed `--agent claude-code` (or `Claude Code`, `gemini-cli`, `github-copilot`…) is now recorded under its tool's name, and items already recorded that way are read the same. Before, `relay cost`, `relay report` and the dashboard missed most of such an item's Claude Code usage (on one feature: 5.3M of 24M cache reads counted) and listed it as an unknown agent.
+- The npm package no longer carries the README's images (607 kB → 94 kB).
+
 ## 1.2.1 — 2026-12-13
 
 - README: a first screen for newcomers (what Relay solves, a dashboard demo, a quick start), measured numbers, a dashboard screenshot. No change to the CLI or the skills.
