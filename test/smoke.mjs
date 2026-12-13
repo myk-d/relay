@@ -124,6 +124,14 @@ relay(['update', '--force']);
 	relay(['update', '--force']);
 }
 
+// init in an empty folder: creates the repository and points to relay-start
+{
+	const d = path.join(tmp, 'fresh');
+	fs.mkdirSync(d);
+	const x = spawnSync('node', [bin, 'init', '--agents', 'claude'], { cwd: d, encoding: 'utf8', env });
+	check('init in an empty folder creates the repo and suggests relay-start', x.status === 0 && fs.existsSync(path.join(d, '.git')) && /relay-start/.test(x.stdout) && fs.existsSync(path.join(d, '.claude/skills/relay-start/SKILL.md')), x.stdout + x.stderr);
+}
+
 // doctor: names each problem with what to do, exit 1 when work is blocked
 {
 	const cf = path.join(repo, '.relay', 'config.json');

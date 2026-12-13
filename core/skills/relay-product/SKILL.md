@@ -11,7 +11,7 @@ The base is small on purpose: `product.md` ≤ 100 lines, `architecture.md` ≤ 
 
 ## 1. Look, cheaply
 
-1. `relay map status` → not `fresh` → run `relay-map` first (or tell the user it is needed).
+1. No code yet (a new project) → this is `relay-start`'s job: follow it instead. `relay map status` → not `fresh` → run `relay-map` first (or tell the user it is needed).
 2. Read `.relay/map/overview.md` and the module cards; the README; the routes or screens list; names of the tracker's epics if it has them. No other code.
 3. `--refresh` or the docs exist → read them, then only `git log --since=<their Updated date> --stat` to see what changed.
 
