@@ -820,7 +820,7 @@ function cmdCost(args) {
 	const total = usage.readUsage(Date.parse(st.created) || 0).filter(mine).reduce(usage.add, usage.zero());
 	const k = usage.kfmt;
 	const models = Object.entries(total.byModel).map(([m, v]) => `${m} ${k(v.input + v.output)}`).join(', ');
-	const others = [...new Set(st.history.map((h) => h.agent).filter((a) => a && !['cli', 'user', 'claude'].includes(a)))];
+	const others = [...new Set(st.history.map((h) => usage.agentName(h.agent)).filter((a) => a && !['cli', 'user', 'claude'].includes(a)))];
 	console.log(`${id}: Claude Code ${k(total.input + total.output)} tokens (input ${k(total.input)}, output ${k(total.output)}, cache reads ${k(total.cacheRead)})${models ? ` — ${models}` : ''}${others.length ? `; also worked on by ${others.join(', ')} (usage not readable)` : ''}`);
 	if (args.save) { st.cost = { input: total.input, output: total.output, cacheRead: total.cacheRead, at: now() }; saveState(root, st, `cost ${k(total.input + total.output)}`, args.agent); }
 }
@@ -1022,7 +1022,7 @@ function cmdReport(args) {
 			id: s.id, track: s.track, status: s.status, time: hours(begun, done ?? (s.status === 'done' ? s.updated : null)),
 			gateFails: h.filter((x) => /^gate fail/.test(x.event)).length,
 			waits: h.filter((x) => /^status (waiting|blocked)/.test(x.event)).length,
-			agents: [...new Set([...h.map((x) => x.agent), s.lastAgent].filter((a) => a && !['cli', 'user'].includes(a)))].join('+') || '—',
+			agents: [...new Set([...h.map((x) => x.agent), s.lastAgent].map(usage.agentName).filter((a) => a && !['cli', 'user'].includes(a)))].join('+') || '—',
 			io: Math.round(u.input + u.output), cache: Math.round(u.cacheRead), title: s.title,
 		};
 	});
@@ -1351,6 +1351,7 @@ function parseArgs(argv) {
 			args[k] = eq > 0 ? a.slice(eq + 1) : VALUE_FLAGS.includes(k) && i + 1 < argv.length ? argv[++i] : true;
 		} else args._.push(a);
 	}
+	if (typeof args.agent === 'string') args.agent = usage.agentName(args.agent);
 	return args;
 }
 const HELP = `relay ${VERSION}

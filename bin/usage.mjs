@@ -10,6 +10,9 @@ const cache = new Map(); // file -> { offset, rest, events }
 const reals = new Map();
 const real = (p) => { if (!reals.has(p)) { let r; try { r = fs.realpathSync.native(p); } catch { r = path.resolve(p); } reals.set(p, r); } return reals.get(p); };
 export const norm = (p) => (p ? real(p).split(path.sep).join('/').replace(/\/$/, '') : '');
+// Agents name themselves in many ways ("claude-code", "Claude Code", "gemini-cli"); Relay keys on one name per tool.
+const ALIASES = { claudecode: 'claude', cc: 'claude', geminicli: 'gemini', githubcopilot: 'copilot', googleantigravity: 'antigravity', openaicodex: 'codex', codexcli: 'codex', cursoragent: 'cursor' };
+export const agentName = (a) => { if (typeof a !== 'string') return a; const k = a.toLowerCase().replace(/[^a-z0-9]/g, ''); return ALIASES[k] ?? (k ? a.trim().toLowerCase() : a); };
 const under = (p, dir) => !!dir && (p === dir || p.startsWith(dir + '/'));
 
 function walk(dir, since, out) {
@@ -93,9 +96,10 @@ export function strength(st, root) {
 		const t = Date.parse(h.at);
 		// Work (re)starts with a lock or 'active', and also with any step the agent runs while the item was marked waiting
 		// (a worktree, a gate…): agents keep working after asking. A planned task ('init ready') is not work yet.
-		const mine = h.agent === 'claude' || h.agent === 'cli';
+		const who = agentName(h.agent);
+		const mine = who === 'claude' || who === 'cli';
 		if (mine && (/^(init$|lock|status active)/.test(h.event) || (/^(worktree|gate|phase|set )/.test(h.event) && !/^phase done/.test(h.event)))) open ??= t;
-		else if (open && (/^(unlock|status (waiting|blocked|done|ready)|phase done|split)/.test(h.event) || (h.agent && !mine && /^lock/.test(h.event)))) { windows.push([open, t]); open = null; }
+		else if (open && (/^(unlock|status (waiting|blocked|done|ready)|phase done|split)/.test(h.event) || (who && !mine && /^lock/.test(h.event)))) { windows.push([open, t]); open = null; }
 	}
 	if (open) windows.push([open, Infinity]);
 	const created = Date.parse(st.created) || 0;

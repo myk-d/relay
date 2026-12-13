@@ -71,7 +71,7 @@ export function buildState() {
 				branch: st.branch, pr: st.pr ?? null, gate: st.gate ? { pass: st.gate.pass, summary: st.gate.summary } : null,
 				feature: st.feature, parent: st.parent, children: st.children ?? [],
 				risky: st.signals ? [...st.signals.riskyFiles, ...st.signals.riskyWords].length : 0,
-				updated, tokens: tok.input + tok.output, agents: [...new Set((st.history ?? []).map((h) => h.agent).filter((a) => a && a !== 'cli' && a !== 'user'))],
+				updated, tokens: tok.input + tok.output, agents: [...new Set((st.history ?? []).map((h) => usage.agentName(h.agent)).filter((a) => a && a !== 'cli' && a !== 'user'))],
 			});
 			proj.items++;
 		}
