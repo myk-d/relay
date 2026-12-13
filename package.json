@@ -25,7 +25,9 @@
 		"LICENSE",
 		"SECURITY.md",
 		"dashboard",
-		"docs"
+		"docs",
+		"!docs/img/*.png",
+		"!docs/img/*.gif"
 	],
 	"engines": {
 		"node": ">=20"
