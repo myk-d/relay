@@ -39,7 +39,7 @@ Every session re-reads its whole context on each step, so a long session is the 
 
 ## What works today
 
-Version 1.x: the method end to end — a new project from nothing (`relay-start`), requirements, solution and breakdown (`relay-feature`), delivery (`relay-task`, `relay-continue`, `relay-run`), talking to agents (`relay-agent`), `relay-help`, the project map, product docs, feature review, PR comments and retros; nine agents, six coding agents, six trackers and a local dashboard. More: [the method](docs/method.md), [every setting](docs/config.md), [what changed](CHANGELOG.md).
+Version 1.x: the method end to end — a new project from nothing (`relay-start`), estimates in person-days (`relay-estimate`), requirements, solution and breakdown (`relay-feature`), delivery (`relay-task`, `relay-continue`, `relay-run`), talking to agents (`relay-agent`), `relay-help`, the project map, product docs, feature review, PR comments and retros; nine agents, six coding agents, six trackers and a local dashboard. More: [the method](docs/method.md), [every setting](docs/config.md), [what changed](CHANGELOG.md).
 
 ## The method in one screen
 
@@ -70,10 +70,11 @@ In your agent:
 | `relay-pr-comments 57` | triages reviewers' comments with you, fixes in the item's worktree, gates, replies after your OK |
 | `relay-retro shared-lists` | after an epic: time, gate failures, waits and tokens per task from `relay report`, findings, and rule or agent-card changes you approve |
 | `relay-map` | builds or refreshes the project map that every role reads instead of exploring the code |
+| `relay-estimate` | implementation time in person-days per role, for a client or a team — a new project before any code, the whole project, one feature, or an update; asks for requirements, design, code branch and team first, then a planner and an estimator write `estimate.md` (MVP and after, team calendar by dependencies) and `estimate.csv` |
 
 ## Agents
 
-Nine agents, each with one job and one document. The phase decides which of them run.
+Nine agents, each with one job and one document, plus two for estimates. The phase decides which of them run.
 
 | Agent | Phase | What it does | Writes | Runs | Model tier |
 |---|---|---|---|---|---|
@@ -85,6 +86,8 @@ Nine agents, each with one job and one document. The phase decides which of them
 | **security** | solution, review | Threat model for risky features (auth, data exposure, injection, secrets, dependencies) and a security review of risky changes. | `security.md` | when risky paths or words show up | large |
 | **lead** | breakdown | Splits an approved PRD and design into stories (what the user gets) and tasks (one agent, one session, one PR), ordered by dependency, each linking only the sections it needs. | `stories/<id>.md`, tracker items | always | medium |
 | **reviewer** | delivery | Reviews a change it has never seen, in a clean context: AC coverage, bugs, scope, tests, safety. | review findings | standard and full tracks | medium |
+| **planner** | estimate | Turns requirements, tickets and code into one list of features, stories and tasks without duplicates, marking what already exists. Doesn't read design. | `plan.md`, tasks in `estimate.json` | `relay-estimate` | medium |
+| **estimator** | estimate | Optimistic, likely and pessimistic hours per role for each task, from requirements, design and code; assumptions, exclusions, risks. | hours in `estimate.json`, `estimate.md` | `relay-estimate` | large |
 | **qa** | delivery | Tries to break the change: finds the unusual cases (empty data, boundaries, repeated actions, failures, time zones…), writes and runs edge-case tests, reports what fails and gives manual steps for what tests can't reach. | `qa.md`, edge-case tests | standard and full tracks | medium |
 
 Each agent is a card of at most 40 lines — inputs, output format, rules, no persona — in `core/skills/relay-task/roles/`. Inside a phase it runs as a subagent (in Claude Code) or in turn (other agents): it gets file paths, not file contents, and replies with one line, so the main session stays small. Model tiers map to real models per coding agent in the config (`models`), and any agent can be switched off or set to run on request (`roles`). Talk to one directly with `relay-agent <name>`, add your own or replace one in `.relay/roles/<name>.md`.
@@ -125,6 +128,7 @@ relay gate <id>
 relay map [status [--files] | stamp [module…]]
 relay cost <id>
 relay report [--feature slug]
+relay estimate <dir> [--save]
 relay order <id> [<id>…]
 relay stats [--check] [--since date] [--json]
 relay dashboard [--open]

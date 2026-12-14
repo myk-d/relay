@@ -345,6 +345,45 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	fs.rmSync(path.join(repo, 'docs'), { recursive: true });
 }
 
+// estimate: PERT totals, range, priorities, overheads, level, team calendar by dependencies, CSV, changes since saved
+{
+	const ed = path.join(tmp, 'est');
+	fs.mkdirSync(ed, { recursive: true });
+	const est = { title: 'Lists', overhead: {}, team: { backend: 1, frontend: 1 }, tasks: [
+		{ id: 'T1', feature: 'Share', story: 'S1', title: 'API', hours: { backend: [6, 12, 18] } },
+		{ id: 'T2', feature: 'Share', story: 'S1', title: 'Screen, "quoted"', dependsOn: ['T1'], hours: { frontend: [6, 6, 6], qa: [3, 3, 3] } },
+		{ id: 'T3', feature: 'Share', title: 'Store', status: 'exists' },
+		{ id: 'T4', feature: 'Extras', title: 'Themes', priority: 'could', hours: { frontend: [12, 12, 12] } },
+	] };
+	const write = (e) => fs.writeFileSync(path.join(ed, 'estimate.json'), JSON.stringify(e));
+	write(est);
+	let r = relay(['estimate', ed, '--save']);
+	check('estimate totals in person-days, MVP first', r.ok && /^5\.5 person-days \(80%: 5–6\) · MVP 3\.5 · 4 tasks · frontend 3, backend 2, qa 0\.5/.test(r.out), r.out);
+	const md = fs.readFileSync(path.join(ed, 'estimate.md'), 'utf8');
+	check('estimate.md gets the tables and a skeleton', /\| Share \| 1 \| 3 \|/.test(md) && /## Risks/.test(md) && /The team has no one for qa/.test(md) && /\| MVP \(must\) \| 3\.5 \|/.test(md), md);
+	// T2's frontend waits for T1 (2 days of backend): the MVP lands after 3 days, Themes runs on the free frontend meanwhile.
+	check('calendar follows dependencies and puts the MVP first', /\| MVP \(must\) \| 3\.5 \| [^|]+ \| 0\.6 weeks/.test(md) && /Extras 0\.4 · Share 0\.6/.test(md), md);
+	const csvText = fs.readFileSync(path.join(ed, 'estimate.csv'), 'utf8');
+	check('estimate.csv lists every task', csvText.startsWith('id,feature,story,title,priority') && csvText.includes('T2,Share,S1,"Screen, ""quoted""",must,new'), csvText);
+	const j = JSON.parse(relay(['estimate', ed, '--json']).out);
+	const history = JSON.parse(fs.readFileSync(path.join(ed, 'estimate.json'), 'utf8')).history;
+	write({ ...est, overhead: { review: 0.5 }, level: { default: 'mid', backend: 'junior' } });
+	const j2 = JSON.parse(relay(['estimate', ed, '--json']).out);
+	check('overhead and level scale the hours', Math.abs(j2.byRole.backend.expected - j.byRole.backend.expected * 1.5 * 1.5) < 0.01 && Math.abs(j2.byRole.frontend.expected - j.byRole.frontend.expected * 1.5) < 0.01, JSON.stringify([j.byRole, j2.byRole]));
+	const next = structuredClone(est);
+	next.history = history;
+	next.tasks[0].hours.backend = [12, 24, 36];
+	next.tasks.push({ id: 'T5', title: 'Leave', hours: { backend: [1, 2, 3] } });
+	write(next);
+	relay(['estimate', ed]);
+	const md2 = fs.readFileSync(path.join(ed, 'estimate.md'), 'utf8');
+	check('estimate shows what changed since the saved one', /Added: T5/.test(md2) && /T1: 12 → 24 h/.test(md2), md2);
+	write({ ...next, tasks: [...next.tasks, { id: 'T6', title: 'Bad', hours: { qa: [3, 2, 1] } }] });
+	check('estimate refuses hours out of order', !relay(['estimate', ed]).ok);
+	write({ ...next, tasks: [{ id: 'A', title: 'a', dependsOn: ['B'] }, { id: 'B', title: 'b', dependsOn: ['A'] }] });
+	check('estimate refuses a dependency cycle', /cycle/.test(relay(['estimate', ed]).out));
+}
+
 // order: facts from the stories' task lists
 {
 	const sd = path.join(repo, 'docs/features/greet/stories');

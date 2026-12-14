@@ -122,6 +122,22 @@ relay-agent architect
 
 Ask it anything about its document; it updates the document after your yes and records each decision. `relay-help` tells where the project stands and the one command to run next.
 
+## Estimating
+
+```
+relay-estimate
+```
+
+For a client or a team: how long the implementation takes, in person-days per role (design, frontend, backend, mobile, devops, qa), for a team without AI coding agents. Works before there is any code: `relay init` in an empty folder, then `relay-estimate`.
+
+It always starts by asking what to estimate (a new project, this project, one feature, an update of an earlier estimate) and for the material: requirements and documents, links to tickets and stories, design, the branch whose code to read, and the team if you want calendar time. For every link it checks that the matching connector or CLI is available and says which to connect if not; nothing is guessed. Then:
+
+1. **planner** reads everything except the design and writes one list of features, stories and tasks: duplicates across sources merged, existing stories reused, what the code already has marked. You confirm the scope.
+2. **estimator** reads everything, design included, and gives each task optimistic, likely and pessimistic hours per role, with assumptions, exclusions and risks.
+3. `relay estimate <dir>` does the arithmetic: PERT per task; the team's level (junior ×1.5, mid, senior ×0.8, per role if mixed) and the overheads (code review, meetings, stabilization after release, 10% each by default) on top; totals per role, feature and priority (MVP = `must`, then `should`, then `could`); an 80% range; the calendar for your team, following the tasks' dependencies with the MVP scheduled first; and what changed since the last saved estimate.
+
+The result is `docs/estimates/<slug>/estimate.md`, plain Markdown to send or export, and `estimate.csv` with every task for a spreadsheet. Run `relay-estimate` again and choose *update* when requirements change or work is done: finished tasks drop out and the changes are explained.
+
 ## 8. Watch it
 
 ```bash

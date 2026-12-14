@@ -13,6 +13,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [20, 24]
+        # macOS runners queue for long; Node 20 is covered on Ubuntu and Windows.
+        exclude:
+          - os: macos-latest
+            node: 20
         include:
           - os: ubuntu-latest
             node: 22
