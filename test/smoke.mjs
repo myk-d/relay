@@ -321,6 +321,30 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	fs.rmSync(path.join(repo, '.relay/work/A-1'), { recursive: true });
 }
 
+// report: a decision that changed mid-feature must be cited by the items worked on after it
+{
+	const fd = path.join(repo, 'docs/features/dz');
+	fs.mkdirSync(fd, { recursive: true });
+	fs.writeFileSync(path.join(fd, 'design.md'), '# dz\n\n## Decisions\n- 2026-01-01 — times are ISO strings — readable\n- 2026-01-02 — times are epoch ms — supersedes 2026-01-01\n');
+	const old = new Date(Date.now() - 60e3);
+	fs.utimesSync(path.join(fd, 'design.md'), old, old);
+	relay(['state', 'D-1', 'init', '--title', 'dz', '--feature', 'dz', '--agent', 'claude']);
+	let r = relay(['report', '--feature', 'dz']);
+	check('report flags a handoff that does not cite a changed decision', /⚠ decision 2026-01-02 \(design\.md\)[^\n]*D-1/.test(r.out) && !/2026-01-01/.test(r.out), r.out);
+	fs.appendFileSync(path.join(repo, '.relay/work/D-1/handoff.md'), '\nFollowed decision 2026-01-02.\n');
+	r = relay(['report', '--feature', 'dz']);
+	check('report sees the citation', /decision 2026-01-02 \(design\.md\): D-1 cites it/.test(r.out), r.out);
+	// A decision written after the item started stops the gate until the handoff cites it.
+	fs.appendFileSync(path.join(fd, 'design.md'), '- 2026-01-03 — retries are capped at 3 — load\n');
+	r = relay(['gate', 'D-1']);
+	check('gate fails on a decision written after the start', !r.ok && /decision 2026-01-03 in docs\/features\/dz\/design\.md was written after D-1 started/.test(r.out), r.out);
+	fs.appendFileSync(path.join(repo, '.relay/work/D-1/handoff.md'), 'Followed decision 2026-01-03.\n');
+	r = relay(['gate', 'D-1']);
+	check('gate drops the decision once the handoff cites it', !/2026-01-03/.test(r.out), r.out);
+	fs.rmSync(path.join(repo, '.relay/work/D-1'), { recursive: true });
+	fs.rmSync(path.join(repo, 'docs'), { recursive: true });
+}
+
 // order: facts from the stories' task lists
 {
 	const sd = path.join(repo, 'docs/features/greet/stories');

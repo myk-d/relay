@@ -639,6 +639,19 @@ function cmdGate(args) {
 			}
 		}
 	}
+	// A decision written while the item was being built (any new `## Decisions` line of its feature): the agent read the
+	// docs before it, so the gate stops it until it has re-read them and names the line in its handoff.
+	if (st.feature) {
+		const begun = (st.history ?? []).find((x) => /^(lock|status active)/.test(x.event))?.at ?? st.created;
+		let handoff = '';
+		try { handoff = fs.readFileSync(path.join(workDir(root, id), 'handoff.md'), 'utf8'); } catch {}
+		for (const d of changedDecisions(root, cfg, st.feature, { all: true }).filter((x) => x.at > begun && !handoff.includes(x.date))) {
+			pass = false;
+			const msg = `decision ${d.date} in ${cfg.paths.docs}/features/${st.feature}/${d.file} was written after ${id} started: re-read its ## Decisions, change the code to follow it, and cite it by date under Decisions & assumptions in the handoff`;
+			lines.unshift(`FAIL ${msg}`);
+			errors.unshift(msg);
+		}
+	}
 	if (!steps.length) lines.push('no checks configured (checks.build / lint / test in .relay/config.json)');
 	const summary = `${pass ? 'PASS' : 'FAIL'} — ${steps.length ? steps.join(', ') : 'no checks'}; ${changed.length} file(s) changed`;
 	const errs = errors.length ? `## Errors\n${errors.map((e) => `- ${e}`).join('\n')}\n\n` : '';
@@ -989,6 +1002,23 @@ function cmdStats(args) {
 	if (args.check) { console.log(over.length ? `${over.length} over budget` : 'within budget'); if (over.length) process.exitCode = 1; }
 }
 
+// Decisions that changed an earlier one: `- YYYY-MM-DD — … supersedes …` lines under `## Decisions` in a feature's docs.
+function changedDecisions(root, cfg, feature, { all = false } = {}) {
+	const fdir = path.join(root, cfg.paths.docs, 'features', feature);
+	const out = [];
+	for (const f of exists(fdir) ? fs.readdirSync(fdir).filter((x) => x.endsWith('.md')) : []) {
+		const sec = fs.readFileSync(path.join(fdir, f), 'utf8').split(/^## /m).find((x) => /^Decisions\b/.test(x)) ?? '';
+		for (const m of sec.matchAll(/^- (\d{4}-\d{2}-\d{2})\b(.*)$/gm)) {
+			if (!all && !/supersede|replace/i.test(m[2])) continue;
+			// When the line was written: the commit that added it, else the file's last change (not committed yet).
+			let at = '';
+			try { at = git(root, ['log', '-1', '--format=%cI', '-S', m[0], '--', path.join(cfg.paths.docs, 'features', feature, f)]); } catch {}
+			out.push({ date: m[1], file: f, at: at ? new Date(at).toISOString() : fs.statSync(path.join(fdir, f)).mtime.toISOString() });
+		}
+	}
+	return out;
+}
+
 function cmdReport(args) {
 	const root = mainCheckout(process.cwd());
 	const dir = path.join(root, '.relay', 'work');
@@ -1026,11 +1056,23 @@ function cmdReport(args) {
 			io: Math.round(u.input + u.output), cache: Math.round(u.cacheRead), title: s.title,
 		};
 	});
+	// A decision changed while the feature was in progress → every item worked on since should cite it (by date) in its handoff.
+	const cfg = loadConfig(root);
+	for (const [i, st] of items.entries()) {
+		if (!st.feature) continue;
+		// Items finished before the decision was written are not expected to know it.
+		const applies = changedDecisions(root, cfg, st.feature).filter((d) => (st.updated ?? '') > d.at);
+		if (!applies.length) continue;
+		let handoff = '';
+		try { handoff = fs.readFileSync(path.join(dir, st.id, 'handoff.md'), 'utf8'); } catch {}
+		rows[i].decisions = applies.map(({ date, file }) => ({ date, file, cited: handoff.includes(date) }));
+	}
 	if (args.json) return console.log(JSON.stringify(rows, null, 2));
 	console.log('id             track    status   time    gate✗ waits agents          tokens  cache   title');
 	for (const r of rows) console.log(`${r.id.padEnd(14)} ${r.track.padEnd(8)} ${r.status.padEnd(8)} ${r.time.padEnd(7)} ${String(r.gateFails).padEnd(5)} ${String(r.waits).padEnd(5)} ${r.agents.padEnd(15)} ${k(r.io).padEnd(7)} ${k(r.cache).padEnd(7)} ${r.title}`);
 	const sum = (f) => rows.reduce((a, r) => a + r[f], 0);
 	const top = [...rows].sort((a, b) => b.cache - a.cache)[0];
+	for (const r of rows) for (const d of r.decisions ?? []) console.log(d.cited ? `decision ${d.date} (${d.file}): ${r.id} cites it` : `⚠ decision ${d.date} (${d.file}) changed an earlier one: ${r.id}'s handoff doesn't cite it — check it follows the new decision`);
 	console.log(`${rows.length} item(s) · gate failures ${sum('gateFails')} · waits ${sum('waits')} · tokens ${k(sum('io'))} · cache reads ${k(sum('cache'))}${top?.cache ? ` · most context: ${top.id}` : ''}`);
 }
 
@@ -1375,7 +1417,7 @@ const HELP = `relay ${VERSION}
   integration [list | add <name> [--file f.md] | remove <name>]   enable your own integrations here (never committed)
   migrate [--dry-run] [--notes] [--initials md]     move a project set up with factory to Relay
   dashboard [--port 4318] [--open] [--ensure]      local board of all items in your Relay projects; --ensure starts it in the background only if it isn't running
-  report [--feature slug] [--since YYYY-MM-DD] [--json]   per item: time, gate failures, waits, agents, tokens — facts for relay-retro
+  report [--feature slug] [--since YYYY-MM-DD] [--json]   per item: time, gate failures, waits, agents, tokens, changed decisions cited — facts for relay-retro
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
 async function cmdDashboard(args) {
 	const { startDashboard, ensureDashboard } = await import('./dashboard.mjs');
