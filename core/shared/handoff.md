@@ -6,7 +6,7 @@
 (≤ 5 lines: what the item is, where it stands, what is next)
 
 ## Context
-(numbered AC verbatim, sources read, decisions taken with the user)
+(numbered AC verbatim, sources read, the `## Decisions` lines that apply, by date)
 
 ## Plan
 
