@@ -134,9 +134,9 @@ It always starts by asking what to estimate (a new project, this project, one fe
 
 1. **planner** reads everything except the design and writes one list of features, stories and tasks: duplicates across sources merged, existing stories reused, what the code already has marked. You confirm the scope.
 2. **estimator** reads everything, design included, and gives each task optimistic, likely and pessimistic hours per role, with assumptions, exclusions and risks.
-3. `relay estimate <dir>` does the arithmetic: PERT per task, totals per role and feature, an 80% range, the calendar time for your team, and what changed since the last saved estimate.
+3. `relay estimate <dir>` does the arithmetic: PERT per task; the team's level (junior ×1.5, mid, senior ×0.8, per role if mixed) and the overheads (code review, meetings, stabilization after release, 10% each by default) on top; totals per role, feature and priority (MVP = `must`, then `should`, then `could`); an 80% range; the calendar for your team, following the tasks' dependencies with the MVP scheduled first; and what changed since the last saved estimate.
 
-The result is `docs/estimates/<slug>/estimate.md`, plain Markdown to send or export. Run `relay-estimate` again and choose *update* when requirements change or work is done: finished tasks drop out and the changes are explained.
+The result is `docs/estimates/<slug>/estimate.md`, plain Markdown to send or export, and `estimate.csv` with every task for a spreadsheet. Run `relay-estimate` again and choose *update* when requirements change or work is done: finished tasks drop out and the changes are explained.
 
 ## 8. Watch it
 

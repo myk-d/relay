@@ -70,7 +70,7 @@ In your agent:
 | `relay-pr-comments 57` | triages reviewers' comments with you, fixes in the item's worktree, gates, replies after your OK |
 | `relay-retro shared-lists` | after an epic: time, gate failures, waits and tokens per task from `relay report`, findings, and rule or agent-card changes you approve |
 | `relay-map` | builds or refreshes the project map that every role reads instead of exploring the code |
-| `relay-estimate` | implementation time in person-days per role, for a client or a team — a new project before any code, the whole project, one feature, or an update; asks for requirements, design, code branch and team first, then a planner and an estimator write `estimate.md` |
+| `relay-estimate` | implementation time in person-days per role, for a client or a team — a new project before any code, the whole project, one feature, or an update; asks for requirements, design, code branch and team first, then a planner and an estimator write `estimate.md` (MVP and after, team calendar by dependencies) and `estimate.csv` |
 
 ## Agents
 

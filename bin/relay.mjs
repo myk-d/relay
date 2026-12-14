@@ -1418,7 +1418,7 @@ const HELP = `relay ${VERSION}
   integration [list | add <name> [--file f.md] | remove <name>]   enable your own integrations here (never committed)
   migrate [--dry-run] [--notes] [--initials md]     move a project set up with factory to Relay
   dashboard [--port 4318] [--open] [--ensure]      local board of all items in your Relay projects; --ensure starts it in the background only if it isn't running
-  estimate <dir> [--save] [--json]                  totals of an estimate.json (PERT per role and feature, 80% range, team calendar, changes) into estimate.md
+  estimate <dir> [--save] [--json]                  totals of an estimate.json (PERT, level, overheads, MVP, 80% range, team calendar, changes) into estimate.md and estimate.csv
   report [--feature slug] [--since YYYY-MM-DD] [--json]   per item: time, gate failures, waits, agents, tokens, changed decisions cited — facts for relay-retro
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
 async function cmdDashboard(args) {
