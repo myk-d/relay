@@ -8,6 +8,10 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
+## Unreleased
+
+- **Estimates: `relay-estimate`.** Implementation time in person-days per role (design, frontend, backend, mobile, devops, qa) for a client or a team, without AI coding agents in the numbers: a new project before any code, the whole project, one feature, or an update of an earlier estimate. It always starts by asking for the material (requirements, tickets, design, the code branch, the team) and checks that each link's connector or CLI is available. Two new agents: **planner** (one deduplicated list of features, stories and tasks, marking what exists; doesn't read design) and **estimator** (three-point hours per role with assumptions and risks). `relay estimate <dir>` does the arithmetic: PERT, totals per role and feature, an 80% range, calendar time for the team, and the changes since the last saved estimate, into `estimate.md`.
+
 ## 1.3.0 — 2026-12-14
 
 - **Token counts for agents that name themselves differently.** An agent that passed `--agent claude-code` (or `Claude Code`, `gemini-cli`, `github-copilot`…) is now recorded under its tool's name, and items already recorded that way are read the same. Before, `relay cost`, `relay report` and the dashboard missed most of such an item's Claude Code usage (on one feature: 5.3M of 24M cache reads counted) and listed it as an unknown agent.

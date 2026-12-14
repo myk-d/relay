@@ -345,6 +345,31 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	fs.rmSync(path.join(repo, 'docs'), { recursive: true });
 }
 
+// estimate: PERT totals, range, team calendar, changes since the saved estimate
+{
+	const ed = path.join(tmp, 'est');
+	fs.mkdirSync(ed, { recursive: true });
+	const est = { title: 'Lists', team: { backend: 1, frontend: 1 }, tasks: [
+		{ id: 'T1', feature: 'Share', story: 'S1', title: 'API', hours: { backend: [6, 12, 18] } },
+		{ id: 'T2', feature: 'Share', story: 'S1', title: 'Screen', dependsOn: ['T1'], hours: { frontend: [6, 6, 6], qa: [3, 3, 3] } },
+		{ id: 'T3', feature: 'Share', title: 'Store', status: 'exists' },
+	] };
+	fs.writeFileSync(path.join(ed, 'estimate.json'), JSON.stringify(est));
+	let r = relay(['estimate', ed, '--save']);
+	check('estimate totals in person-days', r.ok && /^3\.5 person-days \(80%: 3–4\) · 3 tasks · frontend 1, backend 2, qa 0\.5/.test(r.out), r.out);
+	const md = fs.readFileSync(path.join(ed, 'estimate.md'), 'utf8');
+	check('estimate.md gets the tables and a skeleton', /\| Share \| 1 \| 3 \|/.test(md) && /## Risks/.test(md) && /No one in the team for: qa/.test(md), md);
+	const saved = JSON.parse(fs.readFileSync(path.join(ed, 'estimate.json'), 'utf8'));
+	saved.tasks[0].hours.backend = [12, 24, 36];
+	saved.tasks.push({ id: 'T4', title: 'Leave', hours: { backend: [1, 2, 3] } });
+	fs.writeFileSync(path.join(ed, 'estimate.json'), JSON.stringify(saved));
+	relay(['estimate', ed]);
+	check('estimate shows what changed since the saved one', /Added: T4/.test(fs.readFileSync(path.join(ed, 'estimate.md'), 'utf8')) && /T1: 12 → 24 h/.test(fs.readFileSync(path.join(ed, 'estimate.md'), 'utf8')));
+	saved.tasks.push({ id: 'T5', title: 'Bad', hours: { qa: [3, 2, 1] } });
+	fs.writeFileSync(path.join(ed, 'estimate.json'), JSON.stringify(saved));
+	check('estimate refuses hours out of order', !relay(['estimate', ed]).ok);
+}
+
 // order: facts from the stories' task lists
 {
 	const sd = path.join(repo, 'docs/features/greet/stories');

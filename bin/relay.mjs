@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as usage from './usage.mjs';
+import { cmdEstimate } from './estimate.mjs';
 
 const HOME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(HOME, 'bin', 'relay.mjs');
@@ -1417,6 +1418,7 @@ const HELP = `relay ${VERSION}
   integration [list | add <name> [--file f.md] | remove <name>]   enable your own integrations here (never committed)
   migrate [--dry-run] [--notes] [--initials md]     move a project set up with factory to Relay
   dashboard [--port 4318] [--open] [--ensure]      local board of all items in your Relay projects; --ensure starts it in the background only if it isn't running
+  estimate <dir> [--save] [--json]                  totals of an estimate.json (PERT per role and feature, 80% range, team calendar, changes) into estimate.md
   report [--feature slug] [--since YYYY-MM-DD] [--json]   per item: time, gate failures, waits, agents, tokens, changed decisions cited — facts for relay-retro
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
 async function cmdDashboard(args) {
@@ -1425,7 +1427,7 @@ async function cmdDashboard(args) {
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
-const COMMANDS = { order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { estimate: (a) => { try { cmdEstimate(a); } catch (e) { die(e.message); } }, order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

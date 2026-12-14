@@ -3,6 +3,6 @@
 	"description": 120,
 	"alwaysLoaded": 1500,
 	"skill": 900,
-	"skills": { "relay-task": 2300, "relay-run": 1000, "relay-start": 1300 },
+	"skills": { "relay-task": 2300, "relay-run": 1000, "relay-start": 1300, "relay-estimate": 1300 },
 	"role": 450
 }
