@@ -90,9 +90,9 @@ export function render(est, c, d) {
 	const L = [];
 	L.push(`**Total: ${f(c.total.expected)} person-days** (80% range ${range(c.total)}), at ${c.hoursPerDay} focused hours a day, for a team working without AI coding agents.`);
 	if (c.aiFactor) L.push(`With AI coding tools (factor ${c.aiFactor}): about ${f(c.total.expected * c.aiFactor)} person-days (${f(c.total.low * c.aiFactor)}–${f(c.total.high * c.aiFactor)}).`);
-	if (c.calendar) L.push(`Calendar with the team (${Object.entries(c.team).map(([r, n]) => `${r} ${n}`).join(', ')}): about ${round1(c.calendar.expected)} weeks (${round1(c.calendar.low)}–${round1(c.calendar.high)}), roles working in parallel.${c.calendar.missing.length ? ` No one in the team for: ${c.calendar.missing.join(', ')}.` : ''}`);
-	L.push('', '### By role', '', '| Role | Person-days | 80% range |' + (c.team ? ' People |' : ''), '|---|---|---|' + (c.team ? '---|' : ''));
-	for (const r of c.roles) L.push(`| ${r} | ${f(c.byRole[r].expected)} | ${range(c.byRole[r])} |` + (c.team ? ` ${c.team[r] ?? 0} |` : ''));
+	if (c.calendar) L.push(`Calendar with the team (${Object.entries(c.team).map(([r, n]) => `${r} ${n}`).join(', ')}): about ${round1(c.calendar.expected)} weeks (${round1(c.calendar.low)}–${round1(c.calendar.high)}), roles working in parallel.${c.calendar.missing.length ? ` ⚠ The team has no one for ${c.calendar.missing.join(', ')}: that work is not in the calendar time until someone takes it on.` : ''}`);
+	L.push('', '### By role', '', '| Role | Person-days | 80% range |' + (c.team ? ' In the team |' : ''), '|---|---|---|' + (c.team ? '---|' : ''));
+	for (const r of c.roles) L.push(`| ${r} | ${f(c.byRole[r].expected)} | ${range(c.byRole[r])} |` + (c.team ? ` ${c.team[r] ? c.team[r] : '⚠ no one'} |` : ''));
 	L.push('', '### By feature', '', `| Feature | Stories | Tasks | ${c.roles.join(' | ')} | Total | 80% range |`, `|---|---|---|${c.roles.map(() => '---|').join('')}---|---|`);
 	for (const x of c.byFeature) L.push(`| ${x.name} | ${x.stories} | ${x.tasks} | ${c.roles.map((r) => (x.roles[r] ? f(x.roles[r]) : '—')).join(' | ')} | ${f(x.expected)} | ${range(x)} |`);
 	L.push('', '### Tasks (hours, expected)', '', `| ID | Feature | Story | Task | Status | ${c.roles.join(' | ')} | Total |`, `|---|---|---|---|---|${c.roles.map(() => '---|').join('')}---|`);

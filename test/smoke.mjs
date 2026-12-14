@@ -358,7 +358,7 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	let r = relay(['estimate', ed, '--save']);
 	check('estimate totals in person-days', r.ok && /^3\.5 person-days \(80%: 3–4\) · 3 tasks · frontend 1, backend 2, qa 0\.5/.test(r.out), r.out);
 	const md = fs.readFileSync(path.join(ed, 'estimate.md'), 'utf8');
-	check('estimate.md gets the tables and a skeleton', /\| Share \| 1 \| 3 \|/.test(md) && /## Risks/.test(md) && /No one in the team for: qa/.test(md), md);
+	check('estimate.md gets the tables and a skeleton', /\| Share \| 1 \| 3 \|/.test(md) && /## Risks/.test(md) && /The team has no one for qa/.test(md), md);
 	const saved = JSON.parse(fs.readFileSync(path.join(ed, 'estimate.json'), 'utf8'));
 	saved.tasks[0].hours.backend = [12, 24, 36];
 	saved.tasks.push({ id: 'T4', title: 'Leave', hours: { backend: [1, 2, 3] } });
