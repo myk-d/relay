@@ -639,6 +639,19 @@ function cmdGate(args) {
 			}
 		}
 	}
+	// A decision written while the item was being built (any new `## Decisions` line of its feature): the agent read the
+	// docs before it, so the gate stops it until it has re-read them and names the line in its handoff.
+	if (st.feature) {
+		const begun = (st.history ?? []).find((x) => /^(lock|status active)/.test(x.event))?.at ?? st.created;
+		let handoff = '';
+		try { handoff = fs.readFileSync(path.join(workDir(root, id), 'handoff.md'), 'utf8'); } catch {}
+		for (const d of changedDecisions(root, cfg, st.feature, { all: true }).filter((x) => x.at > begun && !handoff.includes(x.date))) {
+			pass = false;
+			const msg = `decision ${d.date} in ${cfg.paths.docs}/features/${st.feature}/${d.file} was written after ${id} started: re-read its ## Decisions, change the code to follow it, and cite it by date under Decisions & assumptions in the handoff`;
+			lines.unshift(`FAIL ${msg}`);
+			errors.unshift(msg);
+		}
+	}
 	if (!steps.length) lines.push('no checks configured (checks.build / lint / test in .relay/config.json)');
 	const summary = `${pass ? 'PASS' : 'FAIL'} — ${steps.length ? steps.join(', ') : 'no checks'}; ${changed.length} file(s) changed`;
 	const errs = errors.length ? `## Errors\n${errors.map((e) => `- ${e}`).join('\n')}\n\n` : '';
@@ -990,13 +1003,13 @@ function cmdStats(args) {
 }
 
 // Decisions that changed an earlier one: `- YYYY-MM-DD — … supersedes …` lines under `## Decisions` in a feature's docs.
-function changedDecisions(root, cfg, feature) {
+function changedDecisions(root, cfg, feature, { all = false } = {}) {
 	const fdir = path.join(root, cfg.paths.docs, 'features', feature);
 	const out = [];
 	for (const f of exists(fdir) ? fs.readdirSync(fdir).filter((x) => x.endsWith('.md')) : []) {
 		const sec = fs.readFileSync(path.join(fdir, f), 'utf8').split(/^## /m).find((x) => /^Decisions\b/.test(x)) ?? '';
 		for (const m of sec.matchAll(/^- (\d{4}-\d{2}-\d{2})\b(.*)$/gm)) {
-			if (!/supersede|replace/i.test(m[2])) continue;
+			if (!all && !/supersede|replace/i.test(m[2])) continue;
 			// When the line was written: the commit that added it, else the file's last change (not committed yet).
 			let at = '';
 			try { at = git(root, ['log', '-1', '--format=%cI', '-S', m[0], '--', path.join(cfg.paths.docs, 'features', feature, f)]); } catch {}
