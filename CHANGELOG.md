@@ -8,7 +8,7 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
-## Unreleased
+## 1.3.0 — 2026-12-14
 
 - **Token counts for agents that name themselves differently.** An agent that passed `--agent claude-code` (or `Claude Code`, `gemini-cli`, `github-copilot`…) is now recorded under its tool's name, and items already recorded that way are read the same. Before, `relay cost`, `relay report` and the dashboard missed most of such an item's Claude Code usage (on one feature: 5.3M of 24M cache reads counted) and listed it as an unknown agent.
 - **Changed decisions are checked.** A `## Decisions` line that changes an earlier one ends with `supersedes <date>`, and `relay-agent` fixes the sections that still say the old thing. Builders copy the lines that apply into the handoff and cite each one they follow by date; a later line wins over older text and code. `relay report` lists, per item worked on after such a line was written, whether its handoff cites it, with a ⚠ when it doesn't. `relay gate` fails while a `## Decisions` line of the item's feature, written after the item started, is not cited in its handoff: the agent re-reads it and follows it before handing in.
