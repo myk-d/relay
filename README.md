@@ -1,3 +1,5 @@
+[![HOL Guard](https://hol.org/api/registry/badges/plugin?slug=myk-d%2Frelay&metric=release&format=svg)](https://hol.org/registry/plugins/myk-d%2Frelay?utm_source=hol_marketplace&utm_medium=plugins_badge&utm_campaign=plugins&utm_content=myk-d%2Frelay&ref=plugin-author-fe37e75f)
+
 <p align="center"><img src="docs/img/logo.svg" alt="Relay" width="250"></p>
 
 <p align="center">
