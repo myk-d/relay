@@ -8,7 +8,7 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
-## Unreleased
+## 1.5.0 — 2026-12-16
 
 - Agents (roles and the builder) get only the tools they use: Read, Grep, Glob, Bash, Edit, Write. Every call of an agent carried the descriptions of all of the agent tool's tools, about 19k tokens; in scenario runs agents now use about 70% fewer tokens, and a whole task about 7–19% less. Run `relay update`.
 - Shorter replies from agents, no second gate run after the builder's, consecutive CLI commands in one shell call.
