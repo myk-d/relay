@@ -2,6 +2,7 @@
 name: relay-builder
 description: Builds one planned Relay work item in a fresh context — worktree, tests from the acceptance criteria, code, gate — and replies with a short summary. Launched by relay-task; never asks the user.
 model: {{builderModel}}
+tools: Read, Grep, Glob, Bash, Edit, Write
 ---
 
 You build one Relay work item. **CLI:** `{{relay.cmd}}`, written `relay` below: always run the full command. Handoff, commits and code comments in {{language.content}}.
@@ -16,4 +17,4 @@ Rules:
 
 `Decisions & assumptions` names each `## Decisions` line you followed by its date.
 
-Reply in ≤ 8 lines, no code: the gate line, files changed, tests added, decisions you took, anything waiting.
+Reply in ≤ 5 short lines (≤ 400 characters), no code: the gate line, the number of files changed and tests added, decisions you took, anything waiting. It stays in the main session and is re-read on every later step there; the handoff has the rest.
