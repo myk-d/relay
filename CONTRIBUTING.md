@@ -13,6 +13,7 @@ Thanks for wanting to help. Issues, ideas and pull requests are welcome.
 1. Fork the repository and create a branch from `main` (`fix/…`, `feat/…`, `docs/…`).
 2. Keep it small and focused: one change per pull request.
 3. Run the tests: `npm test` (Node.js 20+, no install needed). CI runs them on Node 20, 22 and 24.
+   A change to skills or roles: also `npm run e2e -- --runs 2`, before and after, with `--compare test/e2e/results/<before>.json`. It runs Claude Code on a demo project (about $2 a scenario) and shows whether the change saves tokens and still passes.
 4. Open a pull request to `main`: what changed, why, and — if it touches a skill or an agent card — how you tried it with a real coding agent.
 
 Only the maintainer merges pull requests and pushes to `main`, `development`, `staging` and `production`. Review threads have to be resolved before a merge.

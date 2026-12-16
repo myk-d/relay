@@ -8,6 +8,13 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
+## Unreleased
+
+- Agents (roles and the builder) get only the tools they use: Read, Grep, Glob, Bash, Edit, Write. Every call of an agent carried the descriptions of all of the agent tool's tools, about 19k tokens; in scenario runs agents now use about 70% fewer tokens, and a whole task about 7–19% less. Run `relay update`.
+- Shorter replies from agents, no second gate run after the builder's, consecutive CLI commands in one shell call.
+- `relay-estimate`: its questions are numbered in order.
+- `npm run e2e`: scenario runs of a real agent on a demo project (a quick task, a planned story of two tasks, a superseded decision, an estimate), with checks of the result and tokens of the main session and of agents; `--compare` against an earlier run. Costs real tokens, so it is not part of `npm test`.
+
 ## 1.4.0 — 2026-12-14
 
 - **Estimates: `relay-estimate`.** Implementation time in person-days per role (design, frontend, backend, mobile, devops, qa) for a client or a team, without AI coding agents in the numbers: a new project before any code, the whole project, one feature, or an update of an earlier estimate. It always starts by asking for the material (requirements, tickets, design, the code branch, the team) and checks that each link's connector or CLI is available. Two new agents: **planner** (one deduplicated list of features, stories and tasks, marking what exists; doesn't read design) and **estimator** (three-point hours per role with assumptions and risks). `relay estimate <dir>` does the arithmetic: PERT, the team's level and overheads (review, meetings, stabilization; 10% each by default), totals per role, feature and priority (MVP first), an 80% range, a calendar for the team that follows the tasks' dependencies, and the changes since the last saved estimate, into `estimate.md`, with every task in `estimate.csv`.

@@ -23,6 +23,8 @@ Other files there: `gate.md` (written by `relay gate`), `review-<role>.md` (revi
 | a milestone worth a line | `relay state <id> log "<≤ 120 chars>" --agent <you>` |
 | stopping | `relay state <id> unlock --agent <you>` |
 
+Several commands in a row (lock, status, hooks; commit, advance, hooks done) → one shell call, joined with `&&`: each separate call re-reads the whole session.
+
 `<you>` = your tool: `claude`, `codex`, `antigravity`, `gemini`, `cursor`, `copilot`.
 
 ## Checkpoint = update handoff.md

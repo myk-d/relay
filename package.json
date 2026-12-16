@@ -34,7 +34,8 @@
 	},
 	"scripts": {
 		"test": "node test/smoke.mjs",
-		"prepublishOnly": "npm test"
+		"prepublishOnly": "npm test",
+		"e2e": "node test/e2e/run.mjs"
 	},
 	"keywords": [
 		"agile",

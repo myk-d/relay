@@ -15,8 +15,8 @@ Ask in one message, numbered, with what you already know filled in so the user o
 3. **Design:** links or files (optional for a new project).
 4. **Code** (existing project): the branch to read; default `{{git.base}}`.
 5. **Team** (optional): people per role, for the calendar time; their level (junior · mid · senior, per role if mixed; default mid).
-7. **Overheads** (default review 10%, meetings 10%, stabilization after release 10% of the task hours): keep or change.
-6. **An update:** what changed since the last estimate.
+6. **Overheads** (default review 10%, meetings 10%, stabilization after release 10% of the task hours): keep or change.
+7. **An update:** what changed since the last estimate.
 
 Missing answers on 2 (or 4 for an existing project) → ask again once, naming what the estimate can't do without them.
 
