@@ -403,6 +403,33 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('resume sends a planned task to relay-task', /relay-task R-2/.test(relay(['resume', 'R-2', '--agent', 'claude']).out));
 }
 
+// start / ship: an item begins and ends in one call each
+{
+	const sh2 = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', env });
+	let r = relay(['start', 'Q-1', '--agent', 'claude']);
+	check('start of a new item needs a title', !r.ok && /--title/.test(r.out), r.out);
+	r = relay(['start', 'Q-1', '--agent', 'claude', '--title', 'Ship me']);
+	check('start creates, locks and prints the map status', r.ok && /lock claude/.test(r.out) && /^map: /m.test(r.out), r.out);
+	check('start refuses an item already started', /relay resume Q-1/.test(relay(['start', 'Q-1', '--agent', 'claude']).out));
+	relay(['state', 'Q-2', 'init', '--title', 'Planned', '--ready']);
+	r = relay(['start', 'Q-2', '--agent', 'claude']);
+	check('start takes a planned task', r.ok && /status active · lock claude/.test(r.out), r.out);
+	check('ship refuses before the gate', !relay(['ship', 'Q-1', '--agent', 'claude', '--message', 'x']).ok);
+	relay(['state', 'Q-1', 'advance', '--agent', 'claude']);
+	relay(['state', 'Q-1', 'advance', '--agent', 'claude']);
+	fs.writeFileSync(path.join(repo, 'shipped.txt'), 'shipped\n');
+	fs.writeFileSync(path.join(repo, 'stray.txt'), 'not mine\n');
+	const g = relay(['gate', 'Q-1']);
+	r = relay(['ship', 'Q-1', '--agent', 'claude', '--message', 'feat: ship me']);
+	check('ship without a worktree needs --files', !r.ok && /--files/.test(r.out), r.out);
+	r = relay(['ship', 'Q-1', '--agent', 'claude', '--message', 'feat: ship me', '--files', 'shipped.txt', '--summary', 'Shipped.', '--next', 'nothing open']);
+	const last = sh2('show', '--name-only', '--format=%s', 'HEAD').stdout;
+	check('ship in a PR flow commits, then waits for the PR', !g.ok || (r.ok && /relay ship Q-1 --agent claude --pr/.test(r.out)), r.out);
+	r = relay(['ship', 'Q-1', '--agent', 'claude', '--pr', 'https://example.com/pr/1']);
+	check('ship commits only the named files; --pr closes the item', !g.ok || (r.ok && /^feat: ship me\n\nshipped\.txt\n*$/.test(last) && /: done/.test(r.out) && /Claude Code/.test(r.out) && /## Summary\nShipped\./.test(fs.readFileSync(path.join(repo, '.relay', 'work', 'Q-1', 'handoff.md'), 'utf8'))), `${g.out}\n${r.out}\n${last}`);
+	fs.rmSync(path.join(repo, 'stray.txt'));
+}
+
 // order: facts from the stories' task lists
 {
 	const sd = path.join(repo, 'docs/features/greet/stories');

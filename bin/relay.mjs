@@ -1172,8 +1172,8 @@ async function cmdHooks(args) {
 // Each separate call re-reads the agent's whole session, so relay-continue starts with this one.
 const NEXT_STEPS = {
 	build: (id) => [`build: finish the code and its tests (the handoff's Plan and Next), then \`relay state ${id} advance\``],
-	verify: (id) => [`verify: \`relay gate ${id}\` (FAIL → fix from its error lines, run it again); reviews and qa as relay-task step 5 says; then \`relay state ${id} advance\``],
-	ship: (id) => [`ship: summary, commit as relay-task step 6 says (it says whether to ask first), then \`relay state ${id} advance && relay hooks done ${id} && relay cost ${id}\``],
+	verify: (id) => [`verify: \`relay gate ${id}\` (FAIL → fix from its error lines, run it again); reviews and qa as relay-task step 5 says`],
+	ship: (id) => [`ship: summary; the commit checkpoint of relay-task step 6 (it says whether to ask first); then one call: \`relay ship ${id} --agent <you> --message "…" [--files a,b] --summary "…" --next "…"\``],
 };
 async function cmdResume(args) {
 	const root = mainCheckout(process.cwd());
@@ -1237,6 +1237,75 @@ function cmdHandoff(args) {
 	if (args.next !== undefined) section('Next', String(args.next));
 	write(hf, text);
 	console.log(`${id}: handoff updated`);
+}
+
+// ---------- start / ship ----------
+// The steps every item begins and ends with, one call each: every separate call re-reads the agent's whole session.
+async function cmdStart(args) {
+	const root = mainCheckout(process.cwd());
+	const id = validId(args._[0]);
+	const agent = args.agent ?? die('start needs --agent <you>');
+	if (!exists(stateFile(root, id))) {
+		if (!args.title) die(`"${id}" is new: pass --title "<title>" (and --track, --feature if known)`);
+		cmdState({ ...args, _: [id, 'init'] });
+	} else {
+		const st = loadState(root, id);
+		if (st.status !== 'ready') die(`"${id}" is already started (phase ${st.phase}, status ${st.status}): use \`relay resume ${id} --agent ${agent}\``);
+		if (!lockFree(st, agent) && !args.take) die(`locked by ${st.lock.agent} since ${st.lock.at} (< ${LOCK_MINUTES} min). Ask the user, then pass --take.`);
+		st.lock = { agent, at: now() };
+		st.status = 'active';
+		st.waiting = null;
+		saveState(root, st, 'started', agent);
+		print(st, {});
+	}
+	process.stdout.write('map: ');
+	cmdMap({ _: ['status'] });
+	await cmdHooks({ _: ['start', id] });
+}
+async function cmdShip(args) {
+	const root = mainCheckout(process.cwd());
+	const id = validId(args._[0]);
+	const agent = args.agent ?? die('ship needs --agent <you>');
+	const cfg = loadConfig(root);
+	let st = loadState(root, id);
+	const say = (m) => console.log(m);
+	// Second call of a PR flow: the PR is open.
+	if (args.pr) {
+		if (st.phase !== 'ship') die(`"${id}" is in ${st.phase}, not ship`);
+		cmdState({ _: [id, 'set', `pr=${args.pr}`], agent });
+		await cmdHooks({ _: ['pr', id] });
+	} else {
+		// The gate is stale when the code changed after it (a story's status line, a last fix): run it again here.
+		if (st.phase === 'verify') {
+			const dir0 = st.worktree && exists(st.worktree) ? st.worktree : root;
+			if (!st.gate?.pass || st.gate.fingerprint !== fingerprint(dir0)) {
+				cmdGate({ _: [id], agent });
+				if (!loadState(root, id).gate?.pass) die('gate FAIL: fix it, then ship again');
+			}
+			cmdState({ _: [id, 'advance'], agent });
+		}
+		st = loadState(root, id);
+		if (st.phase !== 'ship') die(`"${id}" is in ${st.phase}: ship needs the gate passed (phase verify or ship)`);
+		const dir = st.worktree && exists(st.worktree) ? st.worktree : root;
+		if (args.message) {
+			const files = args.files ? String(args.files).split(',').map((f) => f.trim()).filter(Boolean) : null;
+			if (!files && dir === root) die('no worktree: name what to commit with --files a,b (so nothing unrelated in the main checkout goes in)');
+			git(dir, ['add', '-A', '--', ...(files ?? ['.'])]);
+			if (tryGit(dir, ['diff', '--cached', '--quiet']) === null) {
+				git(dir, ['commit', '-q', '-m', String(args.message)]);
+				say(`committed ${git(dir, ['log', '--oneline', '-1'])}`);
+			} else say('nothing new to commit');
+		}
+		if (cfg.vcs.pr) {
+			if (args.summary !== undefined || args.next !== undefined) cmdHandoff({ ...args, _: [id] });
+			return say(`next: push the branch and open the PR as vcs.md says, then \`relay ship ${id} --agent ${agent} --pr <url>\``);
+		}
+	}
+	cmdState({ _: [id, 'advance'], agent });
+	await cmdHooks({ _: ['done', id] });
+	if (args.summary !== undefined || args.next !== undefined || args.done !== undefined) cmdHandoff({ ...args, _: [id] });
+	else say(`rewrite the handoff: \`relay handoff ${id} --summary "<what shipped>" --next "<what is left, or: nothing open>"\``);
+	cmdCost({ _: [id] });
 }
 
 // ---------- migrate from factory ----------
@@ -1455,7 +1524,7 @@ function cmdDoctor(args) {
 }
 
 // ---------- main ----------
-const VALUE_FLAGS = ['initials', 'port', 'site', 'team', 'org', 'tracker-project', 'vcs-project', 'file', 'events', 'phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug', 'summary', 'next', 'done'];
+const VALUE_FLAGS = ['initials', 'port', 'site', 'team', 'org', 'tracker-project', 'vcs-project', 'file', 'events', 'phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug', 'summary', 'next', 'done', 'message', 'pr'];
 function parseArgs(argv) {
 	const args = { _: [] };
 	for (let i = 0; i < argv.length; i++) {
@@ -1483,6 +1552,8 @@ const HELP = `relay ${VERSION}
   worktree <id> [--slug words]                     create or reuse the item's worktree and branch, copy local files
   gate <id> [--all]                                protected files + build, lint, test from the main checkout's config
   state <id> init … [--phase build --feature slug --parent id --ready]   a planned task: status ready, no lock, until an agent picks it up
+  start <id> --agent <name> [--title "…" --track t --feature slug] [--take]   begin an item: init or take a planned one, lock, map status, hooks start
+  ship <id> --agent <name> [--message "…" --files a,b] [--summary "…" --next "…"]   end it: advance past verify, commit, done, hooks, handoff, cost (PR flow: then --pr <url>)
   resume <id> --agent <name> [--take]                 pick an item up in one call: lock, state, handoff, git since base, next commands
   handoff <id> [--summary "…"] [--next "…"] [--done "…"]   checkpoint: replace Summary and Next, add a line to Done (no flags: print it)
   state <id> split S-2,S-3                         close a feature item in its plan phase, recording its stories
@@ -1501,7 +1572,7 @@ async function cmdDashboard(args) {
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
-const COMMANDS = { estimate: (a) => { try { cmdEstimate(a); } catch (e) { die(e.message); } }, order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, resume: cmdResume, handoff: cmdHandoff, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { estimate: (a) => { try { cmdEstimate(a); } catch (e) { die(e.message); } }, order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, resume: cmdResume, handoff: cmdHandoff, start: cmdStart, ship: cmdShip, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {
