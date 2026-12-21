@@ -106,6 +106,8 @@ relay-task 101
 
 A task whose dependency isn't merged yet starts from that task's branch, so its code is there from the first build.
 
+For screens and components the roles have four extra cards, read only for such items or when you ask ("use break-ui on 101"): `ui-research` before designing a new screen or pattern, `motion` for animation and gestures, `break-ui` for QA with worst-case data, `mobile-web` for web apps used on phones.
+
 ## 6. Several tasks unattended
 
 ```

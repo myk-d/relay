@@ -7,4 +7,6 @@ Roles in this project: {{#each roleList}}`{{name}}` ({{mode}}){{^last}}, {{/last
 **Several items of one story** ready for the same check in this session (built side by side or one on another) → one `reviewer` and one `qa` for all of them, not one each: the prompt lists `Item <id>. Worktree <path>. Base <base>. Work <…>.` per item. Items of different stories get their own.
 {{/subagents}}{{^subagents}}**Here (no subagents):** do the role yourself: read `roles/<role>.md` (next to this skill), read only its inputs, write its output, then continue. Keep your own reasoning out of the file: write it as a reviewer who has not seen the conversation would.
 {{/subagents}}
+**UI extras** (cards in `extras/` next to this skill), only for an item that changes screens or components, or when the user asks for one: `ui-research` → ux, for a new screen or pattern; `motion` → ux and reviewer, when it animates or has gestures; `break-ui` → qa; `mobile-web` → reviewer, for a web app used on phones. Add `Extras: <names>.` to the role's prompt{{^subagents}}, or read them yourself with the role{{/subagents}}. Never for other items: each card costs tokens.
+
 After a role: read the first line of its file, not the whole file, unless the next step needs it.
