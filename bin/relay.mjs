@@ -1275,7 +1275,15 @@ async function cmdShip(args) {
 		cmdState({ _: [id, 'set', `pr=${args.pr}`], agent });
 		await cmdHooks({ _: ['pr', id] });
 	} else {
-		if (st.phase === 'verify') cmdState({ _: [id, 'advance'], agent });
+		// The gate is stale when the code changed after it (a story's status line, a last fix): run it again here.
+		if (st.phase === 'verify') {
+			const dir0 = st.worktree && exists(st.worktree) ? st.worktree : root;
+			if (!st.gate?.pass || st.gate.fingerprint !== fingerprint(dir0)) {
+				cmdGate({ _: [id], agent });
+				if (!loadState(root, id).gate?.pass) die('gate FAIL: fix it, then ship again');
+			}
+			cmdState({ _: [id, 'advance'], agent });
+		}
 		st = loadState(root, id);
 		if (st.phase !== 'ship') die(`"${id}" is in ${st.phase}: ship needs the gate passed (phase verify or ship)`);
 		const dir = st.worktree && exists(st.worktree) ? st.worktree : root;
