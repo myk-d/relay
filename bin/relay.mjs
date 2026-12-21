@@ -123,6 +123,8 @@ function loadConfig(root) {
 	// npm package at this version. Kept local, they use this checkout directly (no npx start-up). `cli` overrides both.
 	cfg.relay = { version: VERSION, cmd: cfg.cli || (cfg.git.commitRelayFiles ? `npx -y ${PKG}@${VERSION}` : `node ${slash(BIN)}`) };
 	cfg.repoName = repo;
+	// Work items' files go to git with the code where Relay's files do: a repo that keeps Relay local keeps them local too.
+	cfg.git.commitWork = cfg.git.commitWork ?? cfg.git.commitRelayFiles;
 	cfg.paths.worktreesAbs = cfg.git.worktrees ? slash(path.resolve(root, expand(cfg.paths.worktrees.replaceAll('{repo}', repo)))) : null;
 	cfg.vcs.pr = cfg.vcs.type !== 'local';
 	cfg.ask = Object.fromEntries(Object.entries(cfg.checkpoints).map(([k, v]) => [k, v !== 'auto']));
@@ -152,6 +154,11 @@ function readExtensions(root, kind) {
 const CARD_LINES = 40;
 const workDir = (root, id) => path.join(root, '.relay', 'work', validId(id));
 const stateFile = (root, id) => path.join(workDir(root, id), 'state.json');
+// The item's own files (handoff, reviews, QA) travel with its branch: in its worktree when it has one, committed with
+// the code. state.json and gate.md stay in the main checkout, local.
+const WORK_LOCAL = ['state.json', 'gate.md'];
+const itemDir = (root, st) => { const w = st?.worktree ? path.join(st.worktree, '.relay', 'work', st.id) : null; return w && exists(w) ? w : workDir(root, st.id); };
+const isWorkFile = (f) => f.startsWith('.relay/work/');
 function loadState(root, id) {
 	const f = stateFile(root, id);
 	if (!exists(f)) die(`no state for "${id}". Start it with \`relay state ${id} init --title "…"\`.`);
@@ -165,6 +172,13 @@ function saveState(root, st, event, agent) {
 	if (event) st.history.push({ at: st.updated, agent: who, event });
 	if (st.history.length > 200) st.history = st.history.slice(-200);
 	writeJson(stateFile(root, st.id), st);
+	// The committed handoff carries track and phase, so another machine can rebuild the state from it.
+	const hf = path.join(itemDir(root, st), 'handoff.md');
+	if (exists(hf)) {
+		const mark = `<!-- relay: track ${st.track} · phase ${st.phase} -->`;
+		const text = fs.readFileSync(hf, 'utf8');
+		if (!text.includes(mark)) write(hf, /<!-- relay: track \w+ · phase \w+ -->/.test(text) ? text.replace(/<!-- relay: track \w+ · phase \w+ -->/, mark) : text.replace(/^(# .*\n)/, `$1${mark}\n`));
+	}
 }
 
 // ---------- generation ----------
@@ -372,18 +386,27 @@ function addExcludes(root, cfg, rels, always = false) {
 	if (!common) return;
 	const f = path.join(common, 'info', 'exclude');
 	let cur = exists(f) ? fs.readFileSync(f, 'utf8') : '';
-	const dirs = new Set(['/.relay/work/', '/.relay/map/', '/.relay/local.json', '/.relay/base/', '/.relay/conflicts/']);
+	// Work items: only state.json (lock, history) and gate.md stay local; handoff, reviews and QA are committed with the code.
+	const work = cfg.git.commitWork ? ['/.relay/work/*/state.json', '/.relay/work/*/gate.md'] : ['/.relay/work/'];
+	const dirs = new Set([...work, '/.relay/map/', '/.relay/local.json', '/.relay/base/', '/.relay/conflicts/']);
+	if (cfg.git.commitWork) {
+		// Switched to committing the work files: drop the lines that hid all of them.
+		const kept = cur.split(/\r?\n/).filter((l) => l !== '/.relay/work/' && !(l === '/.relay/' && !cfg.git.commitRelayFiles));
+		if (kept.join('\n') !== cur.split(/\r?\n/).join('\n')) { cur = kept.join('\n').replace(/\n*$/, '\n'); write(f, cur); }
+	}
 	if (!cfg.git.commitRelayFiles) dirs.add('/.relay/manifest.json');
 	if (!always && cfg.git.commitRelayFiles) {
 		// Switched to committing: drop the lines an earlier local setup added, or git would keep hiding the files.
-		const ours = (l) => l === '/.relay/' || l === '/.relay/manifest.json' || rels.some((r) => l === `/${r}` || `/${r}`.startsWith(l.endsWith('/') ? l : `${l}/`));
+		const ours = (l) => l === '/.relay/' || l === '/.relay/*' || l === '!/.relay/work/' || l === '/.relay/manifest.json' || rels.some((r) => l === `/${r}` || `/${r}`.startsWith(l.endsWith('/') ? l : `${l}/`));
 		const kept = cur.split(/\r?\n/).filter((l) => !ours(l));
 		const cleaned = kept.filter((l, i) => !(l === '# relay (local, not committed)' && (i + 1 >= kept.length || !kept[i + 1].startsWith('/')))).join('\n');
 		if (cleaned !== cur.replace(/\n$/, '') && cleaned + '\n' !== cur) { cur = cleaned.replace(/\n*$/, '\n'); write(f, cur); }
 	}
 	if (always) for (const r of rels) dirs.add(`/${r}`);
 	else if (!cfg.git.commitRelayFiles) {
-		dirs.add('/.relay/');
+		// Everything of Relay's local, except the work items' files when they are committed.
+		dirs.add('/.relay/*');
+		if (cfg.git.commitWork) { dirs.delete('/.relay/work/*/state.json'); dirs.delete('/.relay/work/*/gate.md'); dirs.add('!/.relay/work/'); dirs.add('/.relay/work/*/state.json'); dirs.add('/.relay/work/*/gate.md'); }
 		for (const r of rels) {
 			const p = r.split('/');
 			dirs.add(p[1] === 'skills' ? `/${p.slice(0, 3).join('/')}/` : `/${r}`);
@@ -578,6 +601,7 @@ function print(st, args) {
 	const lock = st.lock ? `${st.lock.agent} since ${st.lock.at.slice(0, 16).replace('T', ' ')}` : 'free';
 	console.log(`${st.id} — ${st.title}\ntrack ${st.track} · phase ${st.phase} · status ${st.status}${st.waiting ? ` (${st.waiting})` : ''} · lock ${lock}`);
 	if (st.branch || st.worktree) console.log(`branch ${st.branch ?? '—'} · worktree ${st.worktree ?? '—'} · base ${st.base}`);
+	console.log(`files ${slash(itemDir(mainCheckout(process.cwd()), st))}`);
 	if (st.gate) console.log(`gate ${st.gate.pass ? 'PASS' : 'FAIL'} at ${st.gate.at.slice(0, 16).replace('T', ' ')} — ${st.gate.summary}`);
 	if (st.pr) console.log(`pr ${st.pr}`);
 	if (st.feature || st.parent || st.children?.length) console.log(`feature ${st.feature ?? '—'}${st.parent ? ` · part of ${st.parent}` : ''}${st.children?.length ? ` · stories ${st.children.join(', ')}` : ''}`);
@@ -588,9 +612,12 @@ function print(st, args) {
 // ---------- gate ----------
 // The exact code the gate ran against: HEAD + uncommitted changes + untracked file contents.
 function fingerprint(dir) {
-	const head = tryGit(dir, ['rev-parse', 'HEAD']) ?? 'none';
-	const diff = tryGit(dir, ['diff', 'HEAD']) ?? '';
-	const untracked = (tryGit(dir, ['ls-files', '--others', '--exclude-standard']) ?? '').split('\n').filter(Boolean).sort();
+	// HEAD's tree without .relay/work: committing only the item's handoff doesn't make the gate stale.
+	const top = (tryGit(dir, ['ls-tree', 'HEAD']) ?? 'none').split('\n').filter((l) => !/\t\.relay$/.test(l));
+	const relay = (tryGit(dir, ['ls-tree', 'HEAD:.relay']) ?? '').split('\n').filter((l) => !/\twork$/.test(l));
+	const head = [...top, ...relay].join('\n');
+	const diff = tryGit(dir, ['diff', 'HEAD', '--', '.', ':(exclude).relay/work']) ?? '';
+	const untracked = (tryGit(dir, ['ls-files', '--others', '--exclude-standard']) ?? '').split('\n').filter((f) => f && !isWorkFile(f)).sort();
 	const blobs = untracked.map((f) => { try { return f + sha(fs.readFileSync(path.join(dir, f))); } catch { return f; } });
 	return sha([head, diff, ...blobs].join('\n'));
 }
@@ -613,7 +640,7 @@ function cmdGate(args) {
 	const errors = [];
 	let pass = true;
 	const changed = changedFiles(dir, st.base);
-	const touched = changed.filter((f) => matchesAny(f, cfg.protected));
+	const touched = changed.filter((f) => !isWorkFile(f) && matchesAny(f, cfg.protected));
 	if (touched.length) { pass = false; lines.push(`FAIL protected files changed: ${touched.join(', ')}`); }
 	const steps = ['build', 'lint', 'test'].filter((k) => cfg.checks[k]);
 	for (const k of steps) {
@@ -645,7 +672,7 @@ function cmdGate(args) {
 	if (st.feature) {
 		const begun = (st.history ?? []).find((x) => /^(lock|status active)/.test(x.event))?.at ?? st.created;
 		let handoff = '';
-		try { handoff = fs.readFileSync(path.join(workDir(root, id), 'handoff.md'), 'utf8'); } catch {}
+		try { handoff = fs.readFileSync(path.join(itemDir(root, st), 'handoff.md'), 'utf8'); } catch {}
 		for (const d of changedDecisions(root, cfg, st.feature, { all: true }).filter((x) => x.at > begun && !handoff.includes(x.date))) {
 			pass = false;
 			const msg = `decision ${d.date} in ${cfg.paths.docs}/features/${st.feature}/${d.file} was written after ${id} started: re-read its ## Decisions, change the code to follow it, and cite it by date under Decisions & assumptions in the handoff`;
@@ -737,6 +764,11 @@ function cmdWorktree(args) {
 		}
 	}
 	const copied = copyLocal(root, wt, cfg, args.force);
+	// The item's files go with its branch: move them into the worktree (state.json and gate.md stay here).
+	const from = workDir(root, id), to = path.join(wt, '.relay', 'work', id);
+	if (cfg.git.commitWork && exists(from)) for (const f of fs.readdirSync(from).filter((f) => !WORK_LOCAL.includes(f))) {
+		if (!exists(path.join(to, f))) { fs.mkdirSync(to, { recursive: true }); fs.renameSync(path.join(from, f), path.join(to, f)); }
+	}
 	st.worktree = slash(wt);
 	st.branch = tryGit(wt, ['branch', '--show-current']) ?? branch;
 	saveState(root, st, `worktree ${st.branch}, ${copied} local file(s) copied`, args.agent);
@@ -1065,7 +1097,7 @@ function cmdReport(args) {
 		const applies = changedDecisions(root, cfg, st.feature).filter((d) => (st.updated ?? '') > d.at);
 		if (!applies.length) continue;
 		let handoff = '';
-		try { handoff = fs.readFileSync(path.join(dir, st.id, 'handoff.md'), 'utf8'); } catch {}
+		try { handoff = fs.readFileSync(path.join(itemDir(root, st), 'handoff.md'), 'utf8'); } catch {}
 		rows[i].decisions = applies.map(({ date, file }) => ({ date, file, cited: handoff.includes(date) }));
 	}
 	if (args.json) return console.log(JSON.stringify(rows, null, 2));
@@ -1094,7 +1126,7 @@ function cmdAuto(args) {
 		if (st.signals.riskyFiles.length || st.signals.riskyWords.length) no.push(`risky: ${[...st.signals.riskyFiles, ...st.signals.riskyWords].slice(0, 5).join(', ')}`);
 		if (st.signals.files > a.maxFiles) no.push(`${st.signals.files} files (max ${a.maxFiles})`);
 	}
-	const h = path.join(workDir(root, id), 'handoff.md');
+	const h = path.join(itemDir(root, st), 'handoff.md');
 	const ctx = exists(h) ? (fs.readFileSync(h, 'utf8').split(/^## /m).find((x) => x.startsWith('Context')) ?? '') : '';
 	if (!/^\s*1[.)]\s+\S/m.test(ctx)) no.push('no numbered acceptance criteria in the handoff Context');
 	if (st.status !== 'active') no.push(`status ${st.status}`);
@@ -1180,7 +1212,20 @@ async function cmdResume(args) {
 	const id = args._[0];
 	validId(id);
 	const agent = args.agent ?? die('resume needs --agent <you>');
-	if (!exists(stateFile(root, id))) die(`no state for "${id}" in this checkout. A new item → relay-task ${id}. Started on another machine → its handoff stayed there: the branch's commits and the docs are what you have.`);
+	if (!exists(stateFile(root, id))) {
+		// Started elsewhere: its handoff came with the branch. Rebuild the local state from it.
+		const here = path.join(process.cwd() === root ? root : path.resolve(process.cwd()), '.relay', 'work', id, 'handoff.md');
+		const hf0 = [here, path.join(root, '.relay', 'work', id, 'handoff.md')].find(exists);
+		if (!hf0) die(`no state and no handoff for "${id}" here. A new item → relay-task ${id}. Started on another machine without committing its handoff → the branch's commits and the docs are what you have.`);
+		const text = fs.readFileSync(hf0, 'utf8');
+		const mark = text.match(/<!-- relay: track (\w+) · phase (\w+) -->/);
+		const cfg0 = loadConfig(root);
+		const dir0 = path.dirname(path.dirname(path.dirname(path.dirname(hf0))));
+		const st0 = { id, title: text.match(/^# \S+ — (.*)$/m)?.[1] ?? '', track: mark?.[1] ?? 'quick', phase: mark?.[2] ?? 'build', status: 'active', base: `${cfg0.git.remote}/${cfg0.git.base}`, branch: tryGit(dir0, ['branch', '--show-current']) || null, worktree: slash(dir0), feature: null, parent: null, children: [], lock: null, gate: null, signals: null, created: now(), updated: null, history: [] };
+		if (!TRACKS[st0.track]?.includes(st0.phase)) { st0.track = 'quick'; st0.phase = 'build'; }
+		saveState(root, st0, 'state rebuilt from the committed handoff', agent);
+		console.log(`${id}: no local state; rebuilt from ${slash(path.relative(root, hf0))} (phase ${st0.phase}). The gate runs again before shipping.`);
+	}
 	const st = loadState(root, id);
 	if (st.status === 'ready') return console.log(`${id} is a planned task nobody started: follow relay-task ${id} instead.`);
 	if (st.status === 'done') { print(st, {}); return console.log(`\n${id} is done. Nothing to resume.`); }
@@ -1190,11 +1235,11 @@ async function cmdResume(args) {
 	saveState(root, st, `resumed by ${agent}${prev ? ` (lock taken over from ${prev})` : ''}`, agent);
 	print(st, {});
 	// The handoff without its template hints and empty sections.
-	const hf = path.join(workDir(root, id), 'handoff.md');
+	const hf = path.join(itemDir(root, st), 'handoff.md');
 	const handoff = exists(hf)
 		? fs.readFileSync(hf, 'utf8').replace(/<!--[\s\S]*?-->\n?/g, '').split(/\n(?=## )/).filter((sec) => !/^## [^\n]+\n(\s*\([^)]*\)\s*)?\s*$/.test(sec)).join('\n').replace(/^# .*\n+/, '').trim()
 		: '';
-	console.log(`\n--- handoff (.relay/work/${id}/handoff.md) ---\n${handoff || '(empty: the git lines below are all there is)'}`);
+	console.log(`\n--- handoff (${slash(path.relative(process.cwd(), hf)) || hf}) ---\n${handoff || '(empty: the git lines below are all there is)'}`);
 	const dir = st.worktree && exists(st.worktree) ? st.worktree : root;
 	const cfg = loadConfig(root);
 	const base = [st.base, cfg.git.base].find((b) => b && tryGit(dir, ['rev-parse', '--verify', '-q', b])) ?? null;
@@ -1220,7 +1265,7 @@ function cmdHandoff(args) {
 	const root = mainCheckout(process.cwd());
 	const id = args._[0];
 	validId(id);
-	const hf = path.join(workDir(root, id), 'handoff.md');
+	const hf = path.join(exists(stateFile(root, id)) ? itemDir(root, loadState(root, id)) : workDir(root, id), 'handoff.md');
 	if (!exists(hf)) die(`no handoff for "${id}": start it with relay state ${id} init`);
 	if (args.summary === undefined && args.next === undefined && args.done === undefined) return console.log(fs.readFileSync(hf, 'utf8'));
 	let text = fs.readFileSync(hf, 'utf8');
@@ -1290,7 +1335,8 @@ async function cmdShip(args) {
 		if (args.message) {
 			const files = args.files ? String(args.files).split(',').map((f) => f.trim()).filter(Boolean) : null;
 			if (!files && dir === root) die('no worktree: name what to commit with --files a,b (so nothing unrelated in the main checkout goes in)');
-			git(dir, ['add', '-A', '--', ...(files ?? ['.'])]);
+			const work = path.relative(dir, itemDir(root, st));
+			git(dir, ['add', '-A', '--', ...(files ?? ['.']), ...(files && cfg.git.commitWork && exists(path.join(dir, work)) ? [work] : [])]);
 			if (tryGit(dir, ['diff', '--cached', '--quiet']) === null) {
 				git(dir, ['commit', '-q', '-m', String(args.message)]);
 				say(`committed ${git(dir, ['log', '--oneline', '-1'])}`);

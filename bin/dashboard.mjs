@@ -18,6 +18,16 @@ function registry() {
 	try { return readJson(path.join(relayDir(), 'projects.json')).projects ?? {}; } catch { return {}; }
 }
 
+// An item's folders: its own files travel with its branch (in its worktree when it has one); state and gate stay here.
+function itemDirs(root, id) {
+	const local = path.join(root, '.relay', 'work', id);
+	let wt = null;
+	try { wt = JSON.parse(fs.readFileSync(path.join(local, 'state.json'), 'utf8')).worktree; } catch {}
+	const there = wt ? path.join(wt, '.relay', 'work', id) : null;
+	return there && there !== local && fs.existsSync(there) ? [there, local] : [local];
+}
+const findItemFile = (root, id, name) => itemDirs(root, id).map((d) => path.join(d, name)).find((f) => fs.existsSync(f)) ?? null;
+
 // First line of a handoff section, for the card.
 function handoffLine(text, name) {
 	const m = text.match(new RegExp(`^## ${name}[^\\n]*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm'));
@@ -56,7 +66,8 @@ export function buildState() {
 			const updated = Date.parse(st.updated ?? st.created) || 0;
 			if (st.status === 'done' && now - updated > DONE_DAYS * 864e5) continue;
 			let handoff = '';
-			try { handoff = fs.readFileSync(path.join(work, id, 'handoff.md'), 'utf8'); } catch {}
+			// The handoff travels with the item's branch: in its worktree when it has one.
+			for (const d of [st.worktree && path.join(st.worktree, '.relay', 'work', id), path.join(work, id)].filter(Boolean)) { try { handoff = fs.readFileSync(path.join(d, 'handoff.md'), 'utf8'); break; } catch {} }
 			const lockAge = st.lock ? (now - Date.parse(st.lock.at)) / 6e4 : null;
 			const stale = st.status === 'active' && (lockAge === null ? (now - updated) / 6e4 > STALE_MIN : lockAge > STALE_MIN);
 			const mine = usage.matcher(st, root);
@@ -124,8 +135,8 @@ async function action(req, res, name, hosts) {
 	} else if (name === 'answer') {
 		const text = String(b.text ?? '').replace(/\r/g, '').trim().slice(0, 2000);
 		if (!text) return send(res, 400, 'text/plain', 'empty answer');
-		const f = path.join(root, '.relay', 'work', b.id, 'handoff.md');
-		if (!fs.existsSync(f)) return send(res, 404, 'text/plain', 'no handoff');
+		const f = findItemFile(root, b.id, 'handoff.md');
+		if (!f) return send(res, 404, 'text/plain', 'no handoff');
 		const line = `ANSWER (${new Date().toISOString().slice(0, 16).replace('T', ' ')}, from the user): ${text.replace(/\n+/g, ' / ')}`;
 		const h = fs.readFileSync(f, 'utf8');
 		fs.writeFileSync(f, /^## Next[^\n]*\n/m.test(h) ? h.replace(/^(## Next[^\n]*\n)/m, `$1${line}\n`) : `${h.replace(/\n*$/, '\n')}\n## Next\n${line}\n`);
@@ -194,23 +205,22 @@ export function startDashboard({ port = 4318, open = false }) {
 				const root = url.searchParams.get('root') ?? '';
 				const id = url.searchParams.get('id') ?? '';
 				if (!registry()[root] || !/^[A-Za-z0-9][\w.-]*$/.test(id)) return send(res, 404, 'text/plain', 'not found');
-				const dir = path.join(root, '.relay', 'work', id);
 				if (url.pathname === '/api/files') {
-					const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^[\w.-]+\.md$/.test(f)) : [];
+					const names = [...new Set(itemDirs(root, id).flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d) : [])).filter((f) => /^[\w.-]+\.md$/.test(f)))];
 					names.sort((a, b) => (a === 'handoff.md' ? -1 : b === 'handoff.md' ? 1 : a.localeCompare(b)));
 					return send(res, 200, 'application/json', JSON.stringify(names));
 				}
 				const name = url.searchParams.get('name') ?? '';
 				if (!/^[\w.-]+\.md$/.test(name)) return send(res, 404, 'text/plain', 'not found');
-				const f = path.join(dir, name);
-				return fs.existsSync(f) ? send(res, 200, 'text/plain; charset=utf-8', fs.readFileSync(f)) : send(res, 404, 'text/plain', 'not found');
+				const f = findItemFile(root, id, name);
+				return f ? send(res, 200, 'text/plain; charset=utf-8', fs.readFileSync(f)) : send(res, 404, 'text/plain', 'not found');
 			}
 			if (url.pathname === '/api/handoff') {
 				const root = url.searchParams.get('root') ?? '';
 				const id = url.searchParams.get('id') ?? '';
 				if (!registry()[root] || !/^[A-Za-z0-9][\w.-]*$/.test(id)) return send(res, 404, 'text/plain', 'not found');
-				const f = path.join(root, '.relay', 'work', id, 'handoff.md');
-				return fs.existsSync(f) ? send(res, 200, 'text/plain; charset=utf-8', fs.readFileSync(f)) : send(res, 404, 'text/plain', 'not found');
+				const f = findItemFile(root, id, 'handoff.md');
+				return f ? send(res, 200, 'text/plain; charset=utf-8', fs.readFileSync(f)) : send(res, 404, 'text/plain', 'not found');
 			}
 			send(res, 404, 'text/plain', 'not found');
 		} catch (e) { send(res, 500, 'text/plain', e.message); }

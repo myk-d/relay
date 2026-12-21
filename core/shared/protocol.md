@@ -4,12 +4,10 @@ Every Relay skill follows this. It is how work survives a usage limit: any agent
 
 ## Two files per work item
 
-In the main checkout (`git rev-parse --path-format=absolute --git-common-dir`, its parent), local only, never committed:
+- `state.json` — track, phase, status, branch, worktree, lock, gate result. In the main checkout's `.relay/work/<id>/` (`git rev-parse --path-format=absolute --git-common-dir`, its parent), local, never committed. **Only the CLI writes it**: `relay state <id> …`. Never edit it by hand; read it with `relay state <id> get`.
+- `handoff.md` — what the next agent needs: summary, context, plan, done, decisions, open questions, next. You write it. It lives in the item's folder, which `relay state <id> get` prints as `files <path>`: {{#git.commitWork}}inside the item's worktree once it has one, and it is **committed with the code** (with reviews and QA), so the branch carries it to another machine and into `{{git.base}}`{{/git.commitWork}}{{^git.commitWork}}the main checkout's `.relay/work/<id>/`, local, never committed{{/git.commitWork}}.
 
-- `.relay/work/<id>/state.json` — track, phase, status, branch, worktree, lock, gate result. **Only the CLI writes it**: `relay state <id> …`. Never edit it by hand; read it with `relay state <id> get`.
-- `.relay/work/<id>/handoff.md` — what the next agent needs: summary, context, plan, done, decisions, open questions, next. You write it.
-
-Other files there: `gate.md` (written by `relay gate`), `review-<role>.md` (reviews). Each starts with a one-line verdict or summary: read that line first, the rest only when needed.
+Other files: `gate.md` (written by `relay gate`, next to `state.json`, local), `review-<role>.md` and `qa.md` (in the item's folder). Each starts with a one-line verdict or summary: read that line first, the rest only when needed.
 
 ## Commands
 

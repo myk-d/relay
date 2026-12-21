@@ -63,6 +63,7 @@ Where work items live. `relay init --tracker …` writes this block.
 | `git.commit` | `` `type: summary` (feat, fix, …), one line `` | Commit message rule, as text the agents follow. Put "no AI attribution" here if you want none. |
 | `git.worktrees` | `true` (`false` for `local`) | Each item gets its own worktree, so several can be worked on at once and the main checkout stays clean. |
 | `git.commitRelayFiles` | `true` | Commit the config, the manifest and the generated skills so the team shares one setup. `false` keeps them out of git (`relay init --local-files`). Work-item state is never committed. |
+| `git.commitWork` | same as `commitRelayFiles` | Commit each item's handoff, reviews and QA with its code (they move into its worktree). `false` keeps them in the main checkout, local. |
 | `git.docFlow` | `with-code` | `with-code`: feature docs are committed with the first task's code. `separate`: requirements and design go through their own branches and PRs first. |
 | `git.docBranches` | `ba/{slug}`, `arch/{slug}` | Branch patterns for `separate`: `product` for requirements, `architect` for design. |
 
@@ -200,10 +201,12 @@ Skills call `relay hooks <event> <id>`, which prints the matching sections for t
 | `.relay/manifest.json` | yes* | What Relay generated, with hashes, so `update` can tell your edits from its own files. |
 | generated skills and agents (`.claude/`, `.agents/`, …) | yes* | Rendered from Relay's templates and this config. |
 | `.relay/roles/`, `.relay/workflows/` | yes* | Your own agents and commands. |
-| `.relay/work/<id>/` | no | Each item's `state.json` (written only by the CLI), `handoff.md`, gate, review and QA results. |
+| `.relay/work/<id>/handoff.md`, `review-*.md`, `qa.md` | yes† | The item's own files. In its worktree once it has one, committed with its code: the branch carries them to another machine and into the base. |
+| `.relay/work/<id>/state.json`, `gate.md` | no | Lock, phase, history and the last gate run: in the main checkout, local. `relay resume` on another machine rebuilds the state from the committed handoff. |
 | `.relay/map/` | no | The project map. |
 | `.relay/base/` | no | The text each generated file was made from, for merging your edits on `update`. |
 | `.relay/conflicts/` | no | New versions of files you edited where both changed the same lines. Merge by hand, then delete. |
 | `.relay/local.json` | no | Per-machine settings. |
 
 \* unless `git.commitRelayFiles` is `false`.
+† unless `git.commitWork` is `false` (by default it follows `git.commitRelayFiles`).

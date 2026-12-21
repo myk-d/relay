@@ -25,6 +25,7 @@
 		"commit": "`type: summary` (feat, fix, refactor, docs, test, chore), one line",
 		"worktrees": true,
 		"commitRelayFiles": true,
+		"commitWork": null,
 		"docFlow": "with-code",
 		"docBranches": {
 			"product": "ba/{slug}",

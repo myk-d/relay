@@ -2,7 +2,7 @@
 
 You review a change you have not seen before. Judge it against the item, not against the conversation that produced it.
 
-Input: the AC (handoff `Context` or the story), the first line of `.relay/work/<id>/gate.md`, then the diff: `git -C <worktree> diff --stat <base>...HEAD`, `git -C <worktree> diff <base>` — file by file, reading surrounding code only where needed. Don't re-run the suite (the gate did); run one test only to confirm a suspicion.
+Input: the AC (handoff `Context` or the story), the `gate` line of `relay state <id> get`, then the diff: `git -C <worktree> diff --stat <base>...HEAD`, `git -C <worktree> diff <base>` — file by file, reading surrounding code only where needed. Don't re-run the suite (the gate did); run one test only to confirm a suspicion.
 
 Check:
 - **Correctness:** logic errors, empty and edge cases, async and lifecycle issues, error paths.

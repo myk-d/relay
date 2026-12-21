@@ -11,6 +11,7 @@ Skills in a repo that commits Relay's files run the CLI pinned to the version th
 ## Unreleased
 
 - `relay resume <id> --agent <you>`: picking an item up is one call — it takes the lock, logs the resume and prints the state, the handoff (without empty sections), what git has since the base and the commands for every phase left. `relay-continue` starts with it.
+- **Work items' files travel with their branch.** `handoff.md`, reviews and QA move into the item's worktree and are committed with its code, so another machine and the base branch have them; `state.json` (lock, history) and `gate.md` stay local. On another machine `relay resume <id>` rebuilds the state from the committed handoff (it carries the track and phase). The gate ignores these files: committing a handoff doesn't make the gate stale or fail as a protected file. `git.commitWork` (default: same as `git.commitRelayFiles`) turns it off. Run `relay update`.
 - `relay start <id> --agent <you>` begins an item in one call (creates it or takes a planned one, locks, prints the map status, runs the start hook); `relay ship <id> --agent <you> --message …` ends it in one: re-runs a stale gate, commits only the named files without a worktree, moves to done, runs the done hook, rewrites the handoff and prints the cost (a PR flow finishes with `--pr <url>`). `relay-task` uses both.
 - `relay handoff <id> --summary … --next … [--done …]`: a checkpoint without reading and rewriting the file.
 - The handoff's `Done` names a test left red on purpose and the AC or decision behind it.
