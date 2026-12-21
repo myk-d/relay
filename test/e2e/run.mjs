@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Scenario runs of a real agent on a demo project, to measure a change to the prompts instead of guessing.
 // Each run costs real tokens (about $0.5–3 a scenario), so this is not part of `npm test` or CI.
-//   npm run e2e -- [scenario…] [--runs N] [--agent claude] [--compare results/<file>.json] [--keep]
+//   npm run e2e -- [scenario…] [--runs N] [--agent claude] [--compare results/<file>.json] [--keep] [--dry]
+// --dry sets each scenario up and runs its checks with no agent: a cheap way to see the checks fail on the starting state.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +21,7 @@ const flag = (name) => { const i = argv.indexOf(`--${name}`); return i >= 0 && !
 const runs = Number(opt('runs', 1));
 const compare = opt('compare');
 const keep = flag('keep');
+const dry = flag('dry');
 const names = argv.length ? argv : ALL.filter((n) => n !== 'estimate');
 for (const n of names) if (!ALL.includes(n)) { console.error(`unknown scenario ${n}; have: ${ALL.join(', ')}`); process.exit(1); }
 
@@ -28,11 +30,30 @@ const sh = (cwd, cmd, args, env = {}) => {
 	return { ok: r.status === 0, out: (r.stdout ?? '') + (r.stderr ?? '') };
 };
 
+// The session's transcript files: the main session first, then its subagents.
+function transcriptFiles(sessionId) {
+	const base = path.join(os.homedir(), '.claude', 'projects');
+	const dir = fs.existsSync(base) && fs.readdirSync(base).map((d) => path.join(base, d)).find((d) => fs.existsSync(path.join(d, `${sessionId}.jsonl`)));
+	if (!dir) return [];
+	const sub = path.join(dir, sessionId, 'subagents');
+	return [path.join(dir, `${sessionId}.jsonl`), ...(fs.existsSync(sub) ? fs.readdirSync(sub).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(sub, f)) : [])];
+}
+
+// Shell commands the agent and its subagents ran, for checks such as "it ran the tests".
+function transcriptCommands(sessionId) {
+	const cmds = [];
+	for (const f of transcriptFiles(sessionId)) for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
+		if (!line) continue;
+		let d; try { d = JSON.parse(line); } catch { continue; }
+		for (const c of (d.type === 'assistant' && Array.isArray(d.message?.content) ? d.message.content : [])) if (c.type === 'tool_use' && c.name === 'Bash' && c.input?.command) cmds.push(c.input.command);
+	}
+	return cmds;
+}
+
 // Tokens from the agent's own transcripts: the main session and its subagents, each API call counted once.
 function transcriptUsage(sessionId) {
-	const base = path.join(os.homedir(), '.claude', 'projects');
-	const dir = fs.readdirSync(base).map((d) => path.join(base, d)).find((d) => fs.existsSync(path.join(d, `${sessionId}.jsonl`)));
-	if (!dir) return null;
+	const files = transcriptFiles(sessionId);
+	if (!files.length) return null;
 	const read = (f) => {
 		const seen = new Map();
 		for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
@@ -45,9 +66,8 @@ function transcriptUsage(sessionId) {
 		const ctx = calls.map((u) => (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.input_tokens ?? 0));
 		return { calls: calls.length, input: ctx.reduce((a, b) => a + b, 0), output: calls.reduce((a, u) => a + (u.output_tokens ?? 0), 0), peak: Math.max(0, ...ctx), first: ctx[0] ?? 0 };
 	};
-	const main = read(path.join(dir, `${sessionId}.jsonl`));
-	const sub = path.join(dir, sessionId, 'subagents');
-	const agents = fs.existsSync(sub) ? fs.readdirSync(sub).filter((f) => f.endsWith('.jsonl')).map((f) => read(path.join(sub, f))) : [];
+	const main = read(files[0]);
+	const agents = files.slice(1).map(read);
 	const sum = (k) => agents.reduce((a, s) => a + s[k], 0);
 	return { main, subagents: { count: agents.length, calls: sum('calls'), input: sum('input'), output: sum('output') } };
 }
@@ -76,6 +96,8 @@ function setup(name, scenario) {
 	scenario.setup?.(relay);
 	git('add', '-A');
 	git('commit', '-qm', 'start');
+	// Work already under way when the agent arrives: branches, commits, item state written by an earlier agent.
+	scenario.started?.({ relay, git, read: (f) => fs.readFileSync(path.join(proj, f), 'utf8'), write: (f, c) => { fs.mkdirSync(path.dirname(path.join(proj, f)), { recursive: true }); fs.writeFileSync(path.join(proj, f), c); } });
 	return { dir, proj, env, relay, git };
 }
 
@@ -83,8 +105,8 @@ function runOnce(name, scenario) {
 	const { dir, proj, env, relay, git } = setup(name, scenario);
 	const tools = 'Bash Read Edit Write Glob Grep Task Agent Skill';
 	let session = null, cost = 0, ms = 0;
-	const turns = [];
-	for (const prompt of scenario.turns) {
+	const turns = [], replies = [];
+	for (const prompt of dry ? [] : scenario.turns) {
 		const args = ['-p', prompt, '--permission-mode', 'acceptEdits', '--allowedTools', tools, '--output-format', 'json', ...(session ? ['--resume', session] : [])];
 		const t0 = Date.now();
 		const r = spawnSync('claude', args, { cwd: proj, encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 64 << 20 });
@@ -93,6 +115,7 @@ function runOnce(name, scenario) {
 		try { j = JSON.parse(r.stdout); } catch { turns.push({ prompt, error: (r.stderr || r.stdout).slice(0, 400) }); break; }
 		session = j.session_id ?? session;
 		cost += j.total_cost_usd ?? 0;
+		replies.push(j.result ?? '');
 		turns.push({ prompt: prompt.slice(0, 60), result: (j.result ?? '').slice(0, 300) });
 	}
 	const read = (f) => { try { return fs.readFileSync(path.join(proj, f), 'utf8'); } catch { return ''; } };
@@ -101,7 +124,8 @@ function runOnce(name, scenario) {
 		return walk(path.join(proj, sub))[0] ?? null;
 	};
 	const ctx = {
-		read, find, relay,
+		read, find, relay, replies,
+		commands: session ? transcriptCommands(session) : [],
 		has: (d) => { try { return fs.readdirSync(path.join(proj, d)).join(' '); } catch { return ''; } },
 		run: (cmd) => sh(proj, 'sh', ['-c', cmd]),
 		git: (...a) => git(...a).out,
