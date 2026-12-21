@@ -10,11 +10,7 @@ Continue work item: **$ARGUMENTS** — the ID from the user's message if this sh
 
 The handoff is the context. Don't re-read the tracker, specs or whole files unless the next step needs something the handoff lacks.
 
-1. `relay state <id> get` — track, phase, status, lock, gate, last events. Status `ready` → it is a planned task nobody started: follow `relay-task <id>` instead.
-2. `relay state <id> lock --agent <you>`. Refused (another agent's lock < 30 min old) → ask the user before adding `--take`.
-3. Read `.relay/work/<id>/handoff.md`: `Summary`, `Plan`, `Next`, then other sections only if needed.
-4. Check the real state of the code — the limit may have stopped the last agent between checkpoints:
-   `git -C <worktree> status --short` · `git -C <worktree> log --oneline <base>..HEAD` · `git -C <worktree> diff --stat <base>`.
-   Files changed that the handoff doesn't mention → read only their diffs.
-5. Tell the user in ≤ 6 lines: phase, what's done, what's next, any mismatch between handoff and git. `Next` has an `ANSWER (…, from the user):` line → that is the reply to the `WAITING:` question: take it, `relay state <id> status active`, and go on without asking again. Only `WAITING:` without an answer → ask that question again and wait.
-6. `relay state <id> log "resumed by <you>"`, `relay hooks start <id>` (output starting with `STOP:` → say that line to the user and wait), and continue from the current phase following `../relay-task/SKILL.md` — read it from that phase on. Never redo finished phases; all its rules still apply.
+1. `relay resume <id> --agent <you>` — one call: it takes the lock, logs the resume, and prints the state, the handoff, what git has since the base (commits, diff stat, uncommitted files) and the next commands for the phase. It says the item is planned → follow `relay-task <id>`. Refused (another agent's lock < 30 min old) → ask the user before adding `--take`. Output starting with `STOP:` → say that line to the user and wait.
+2. Files changed that the handoff doesn't mention → read only their diffs. A test written red on purpose → the handoff's `Done` says which and why; run it before changing code.
+3. Tell the user in ≤ 6 lines: phase, what's done, what's next, any mismatch between handoff and git. `Next` has an `ANSWER (…, from the user):` line → that is the reply to the `WAITING:` question: take it, `relay state <id> status active`, and go on without asking again. Only `WAITING:` without an answer → ask that question again and wait.
+4. Continue with the next commands it printed. Anything else → `../relay-task/SKILL.md` from the current phase on, not before it. Never redo finished phases; all its rules still apply.

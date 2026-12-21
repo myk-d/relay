@@ -124,6 +124,8 @@ Each agent is a card of at most 40 lines — inputs, output format, rules, no pe
 ```
 relay init | update | doctor | list
 relay state <id> init|get|lock|unlock|advance|track|status|set|log
+relay resume <id> --agent <you>
+relay handoff <id> [--summary …] [--next …] [--done …]
 relay track [<id>] --files a,b --text-file f
 relay worktree <id> [--slug words]
 relay gate <id>

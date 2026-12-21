@@ -384,6 +384,25 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('estimate refuses a dependency cycle', /cycle/.test(relay(['estimate', ed]).out));
 }
 
+// resume: one call takes the lock and prints state, handoff (without empty sections), git and the next commands
+{
+	relay(['state', 'R-1', 'init', '--title', 'Resume me', '--agent', 'codex']);
+	relay(['state', 'R-1', 'advance', '--agent', 'codex']);
+	relay(['state', 'R-1', 'unlock']);
+	const hf = path.join(repo, '.relay', 'work', 'R-1', 'handoff.md');
+	fs.writeFileSync(hf, fs.readFileSync(hf, 'utf8').replace(/## Summary\n.*\n/, '## Summary\nHalf done: the red test is in.\n'));
+	const r = relay(['resume', 'R-1', '--agent', 'claude']);
+	let r2;
+	check('resume prints handoff, git and next steps', r.ok && /Half done: the red test is in/.test(r.out) && !/## Open questions/.test(r.out) && /--- git/.test(r.out) && /--- next \(phase/.test(r.out), r.out);
+	check('resume takes the lock', /lock claude/.test(relay(['state', 'R-1', 'get']).out));
+	check('resume refused while another agent holds it', !relay(['resume', 'R-1', '--agent', 'codex']).ok);
+	r2 = relay(['handoff', 'R-1', '--summary', 'Code done, gate next.', '--done', 'remove() fixed', '--next', '1. relay gate R-1']);
+	const h = fs.readFileSync(hf, 'utf8');
+	check('handoff checkpoint replaces Summary and Next, adds to Done', r2.ok && /## Summary\nCode done, gate next\.\n/.test(h) && !/Half done/.test(h) && /## Done\n(?:.*\n)*?- remove\(\) fixed\n/.test(h) && /## Next\n1\. relay gate R-1\n/.test(h) && /## Plan/.test(h), h);
+	relay(['state', 'R-2', 'init', '--title', 'Planned', '--ready']);
+	check('resume sends a planned task to relay-task', /relay-task R-2/.test(relay(['resume', 'R-2', '--agent', 'claude']).out));
+}
+
 // order: facts from the stories' task lists
 {
 	const sd = path.join(repo, 'docs/features/greet/stories');

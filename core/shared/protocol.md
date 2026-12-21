@@ -30,7 +30,7 @@ Several commands in a row (lock, status, hooks; commit, advance, hooks done) →
 ## Checkpoint = update handoff.md
 
 At the end of every phase, after each finished chunk, before every question to the user, right after the user decides. Not after every edit.
-Overwrite `Summary` and `Next`; update other sections only if they changed. Waiting → `Next` starts with `WAITING:` and run the `status waiting` command.
+Overwrite `Summary` and `Next` with `relay handoff <id> --summary "…" --next "…"` (`--done "…"` adds a finished step), no need to read the file first; edit other sections only if they changed. Waiting → `Next` starts with `WAITING:` and run the `status waiting` command.
 
 ## Keep it cheap
 
