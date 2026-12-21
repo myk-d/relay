@@ -64,11 +64,12 @@ export function scenario({ withHandoff }) {
 			git('commit', '-qm', HALF);
 			if (!withHandoff) return;
 			relay('state', 'T-7', 'init', '--title', 'remove() ignores case', '--agent', 'codex');
+			// Written before the worktree, which takes the item's files with it (when they are committed).
+			write('.relay/work/T-7/handoff.md', handoff);
 			relay('worktree', 'T-7', '--agent', 'codex');
 			relay('state', 'T-7', 'advance', '--agent', 'codex');
 			relay('state', 'T-7', 'log', 'red test committed; stopped before the code (context limit)', '--agent', 'codex');
 			relay('state', 'T-7', 'unlock');
-			write('.relay/work/T-7/handoff.md', handoff);
 		},
 		turns: [
 			(withHandoff
