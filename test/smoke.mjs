@@ -403,6 +403,23 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('resume sends a planned task to relay-task', /relay-task R-2/.test(relay(['resume', 'R-2', '--agent', 'claude']).out));
 }
 
+// work files travel with the branch: handoff in the worktree, state local, rebuilt from the committed handoff elsewhere
+{
+	relay(['state', 'W-1', 'init', '--title', 'Travel', '--agent', 'claude']);
+	const w = relay(['worktree', 'W-1', '--slug', 'travel', '--agent', 'claude']);
+	const wt = w.out.match(/worktree (\S+) on/)?.[1];
+	const inWt = wt && path.join(wt, '.relay', 'work', 'W-1', 'handoff.md');
+	check('worktree takes the item\'s handoff, state stays in the main checkout', !!wt && fs.existsSync(inWt) && !fs.existsSync(path.join(repo, '.relay', 'work', 'W-1', 'handoff.md')) && fs.existsSync(path.join(repo, '.relay', 'work', 'W-1', 'state.json')), w.out);
+	check('state get names the item\'s files', relay(['state', 'W-1', 'get']).out.includes(`files ${wt}/.relay/work/W-1`));
+	relay(['handoff', 'W-1', '--summary', 'Travels with the branch.']);
+	check('handoff writes the worktree copy, with the phase marker', /Travels with the branch\./.test(fs.readFileSync(inWt, 'utf8')) && /<!-- relay: track quick · phase \w+ -->/.test(fs.readFileSync(inWt, 'utf8')));
+	const ignored = (f) => spawnSync('git', ['check-ignore', '-q', f], { cwd: wt, env }).status === 0;
+	check('handoff is committable, state and gate are not', !ignored('.relay/work/W-1/handoff.md') && ignored('.relay/work/W-1/state.json') && ignored('.relay/work/W-1/gate.md'));
+	fs.rmSync(path.join(repo, '.relay', 'work', 'W-1'), { recursive: true });
+	const r = relay(['resume', 'W-1', '--agent', 'codex'], wt);
+	check('resume rebuilds the state from the handoff on the branch', r.ok && /rebuilt from/.test(r.out) && /Travels with the branch/.test(r.out) && fs.existsSync(path.join(repo, '.relay', 'work', 'W-1', 'state.json')), r.out);
+}
+
 // start / ship: an item begins and ends in one call each
 {
 	const sh2 = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', env });
@@ -426,7 +443,7 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	const last = sh2('show', '--name-only', '--format=%s', 'HEAD').stdout;
 	check('ship in a PR flow commits, then waits for the PR', !g.ok || (r.ok && /relay ship Q-1 --agent claude --pr/.test(r.out)), r.out);
 	r = relay(['ship', 'Q-1', '--agent', 'claude', '--pr', 'https://example.com/pr/1']);
-	check('ship commits only the named files; --pr closes the item', !g.ok || (r.ok && /^feat: ship me\n\nshipped\.txt\n*$/.test(last) && /: done/.test(r.out) && /Claude Code/.test(r.out) && /## Summary\nShipped\./.test(fs.readFileSync(path.join(repo, '.relay', 'work', 'Q-1', 'handoff.md'), 'utf8'))), `${g.out}\n${r.out}\n${last}`);
+	check('ship commits only the named files; --pr closes the item', !g.ok || (r.ok && /^feat: ship me\n\n(\.relay\/work\/Q-1\/handoff\.md\n)?shipped\.txt\n*$/.test(last) && /: done/.test(r.out) && /Claude Code/.test(r.out) && /## Summary\nShipped\./.test(fs.readFileSync(path.join(repo, '.relay', 'work', 'Q-1', 'handoff.md'), 'utf8'))), `${g.out}\n${r.out}\n${last}`);
 	fs.rmSync(path.join(repo, 'stray.txt'));
 }
 
@@ -670,7 +687,7 @@ check('commitRelayFiles false keeps git clean and uses this checkout', sh('git',
 	fs.writeFileSync(cf, JSON.stringify(c));
 	relay(['update'], local);
 	const st = sh('git', ['status', '--short', '-uall'], local);
-	check('switching to committed un-hides the files', /\.relay\/config\.json/.test(st) && /\.agents\/skills\/relay-task\/SKILL\.md/.test(st) && !/\.relay\/work/.test(st), st);
+	check('switching to committed un-hides the files', /\.relay\/config\.json/.test(st) && /\.agents\/skills\/relay-task\/SKILL\.md/.test(st) && /\.relay\/work\/F-1\/handoff\.md/.test(st) && !/state\.json|gate\.md/.test(st), st);
 }
 
 // Windows may still hold a file for a moment after a process ends.

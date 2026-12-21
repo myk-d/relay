@@ -9,4 +9,4 @@
 
 ## Gate — phase `verify`
 
-`relay gate <id>` → one line, and on FAIL the error lines; details in `.relay/work/<id>/gate.md`. FAIL → start from the printed errors (open gate.md only if they are not enough), fix, run it again. After {{fixAttempts}} failed fixes, stop: `relay state <id> status blocked --reason "<what fails>"`.
+`relay gate <id>` → one line, and on FAIL the error lines; details in `gate.md` (the path it prints, in the main checkout). FAIL → start from the printed errors (open gate.md only if they are not enough), fix, run it again. After {{fixAttempts}} failed fixes, stop: `relay state <id> status blocked --reason "<what fails>"`.
