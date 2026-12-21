@@ -11,6 +11,7 @@ Skills in a repo that commits Relay's files run the CLI pinned to the version th
 ## Unreleased
 
 - `relay resume <id> --agent <you>`: picking an item up is one call — it takes the lock, logs the resume and prints the state, the handoff (without empty sections), what git has since the base and the commands for every phase left. `relay-continue` starts with it.
+- `relay start <id> --agent <you>` begins an item in one call (creates it or takes a planned one, locks, prints the map status, runs the start hook); `relay ship <id> --agent <you> --message …` ends it in one: re-runs a stale gate, commits only the named files without a worktree, moves to done, runs the done hook, rewrites the handoff and prints the cost (a PR flow finishes with `--pr <url>`). `relay-task` uses both.
 - `relay handoff <id> --summary … --next … [--done …]`: a checkpoint without reading and rewriting the file.
 - The handoff's `Done` names a test left red on purpose and the AC or decision behind it.
 - Resuming a half-done task (e2e `handoff`, 3 runs each): 11 calls instead of 15–17, about 30% cheaper, now close to resuming from git and the docs alone.
