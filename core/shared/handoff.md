@@ -1,6 +1,6 @@
 # {{id}} — {{title}}
 
-<!-- Handoff for the next agent. Read this first, then `relay state {{id}} get`. Keep it short: no code, diffs or command output. -->
+<!-- Handoff for the next agent. Read with `relay resume {{id}} --agent <you>`. Keep it short: no code, diffs or command output. -->
 
 ## Summary
 (≤ 5 lines: what the item is, where it stands, what is next)
@@ -11,6 +11,7 @@
 ## Plan
 
 ## Done
+(finished steps; a test left red on purpose: its name and the AC or decision behind it)
 
 ## Decisions & assumptions
 

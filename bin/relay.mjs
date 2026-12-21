@@ -1167,6 +1167,78 @@ async function cmdHooks(args) {
 	for (const x of hits) console.log(event === 'tracker' ? `follow ${x.file} for every tracker action` : `follow ${x.file} — section "${event}"${args._[1] ? ` for item ${args._[1]}` : ''}`);
 }
 
+// ---------- resume ----------
+// Everything an agent needs to pick an item up, in one call: state, lock, handoff, what git says, and the next commands.
+// Each separate call re-reads the agent's whole session, so relay-continue starts with this one.
+const NEXT_STEPS = {
+	build: (id) => [`build: finish the code and its tests (the handoff's Plan and Next), then \`relay state ${id} advance\``],
+	verify: (id) => [`verify: \`relay gate ${id}\` (FAIL → fix from its error lines, run it again); reviews and qa as relay-task step 5 says; then \`relay state ${id} advance\``],
+	ship: (id) => [`ship: summary, commit as relay-task step 6 says (it says whether to ask first), then \`relay state ${id} advance && relay hooks done ${id} && relay cost ${id}\``],
+};
+async function cmdResume(args) {
+	const root = mainCheckout(process.cwd());
+	const id = args._[0];
+	validId(id);
+	const agent = args.agent ?? die('resume needs --agent <you>');
+	if (!exists(stateFile(root, id))) die(`no state for "${id}" in this checkout. A new item → relay-task ${id}. Started on another machine → its handoff stayed there: the branch's commits and the docs are what you have.`);
+	const st = loadState(root, id);
+	if (st.status === 'ready') return console.log(`${id} is a planned task nobody started: follow relay-task ${id} instead.`);
+	if (st.status === 'done') { print(st, {}); return console.log(`\n${id} is done. Nothing to resume.`); }
+	if (!lockFree(st, agent) && !args.take) die(`locked by ${st.lock.agent} since ${st.lock.at} (< ${LOCK_MINUTES} min). Ask the user, then run it again with --take.`);
+	const prev = st.lock?.agent && st.lock.agent !== agent ? st.lock.agent : null;
+	st.lock = { agent, at: now() };
+	saveState(root, st, `resumed by ${agent}${prev ? ` (lock taken over from ${prev})` : ''}`, agent);
+	print(st, {});
+	// The handoff without its template hints and empty sections.
+	const hf = path.join(workDir(root, id), 'handoff.md');
+	const handoff = exists(hf)
+		? fs.readFileSync(hf, 'utf8').replace(/<!--[\s\S]*?-->\n?/g, '').split(/\n(?=## )/).filter((sec) => !/^## [^\n]+\n(\s*\([^)]*\)\s*)?\s*$/.test(sec)).join('\n').replace(/^# .*\n+/, '').trim()
+		: '';
+	console.log(`\n--- handoff (.relay/work/${id}/handoff.md) ---\n${handoff || '(empty: the git lines below are all there is)'}`);
+	const dir = st.worktree && exists(st.worktree) ? st.worktree : root;
+	const cfg = loadConfig(root);
+	const base = [st.base, cfg.git.base].find((b) => b && tryGit(dir, ['rev-parse', '--verify', '-q', b])) ?? null;
+	const lines = (a) => (tryGit(dir, a) ?? '').trim();
+	console.log(`\n--- git (${slash(dir)}${base ? `, against ${base}` : ''}) ---`);
+	console.log(`branch ${lines(['branch', '--show-current']) || '(detached)'}`);
+	if (base) console.log(`commits:\n${lines(['log', '--oneline', `${base}..HEAD`]) || '(none)'}\ndiff --stat:\n${lines(['diff', '--stat', base]) || '(none)'}`);
+	console.log(`uncommitted:\n${lines(['status', '--short']) || '(none)'}`);
+	console.log(`\n--- next (phase ${st.phase}) ---`);
+	if (st.status === 'waiting' || st.status === 'blocked') console.log(`- it was ${st.status}${st.waiting ? `: ${st.waiting}` : ''}. An ANSWER line in the handoff's Next → \`relay state ${id} status active\` and go on; none → ask the user that question again.`);
+	const rest = TRACKS[st.track].slice(TRACKS[st.track].indexOf(st.phase)).filter((ph) => ph !== 'done');
+	if (!NEXT_STEPS[st.phase]) console.log(`- ${st.phase}: follow relay-task from this phase`);
+	for (const ph of rest) if (NEXT_STEPS[ph]) console.log(`- ${NEXT_STEPS[ph](id)}`);
+	console.log(`- at each checkpoint: \`relay handoff ${id} --summary "…" --next "…"\` (and \`--done "…"\` for a finished step)`);
+	console.log(`- files the handoff doesn't mention changed → read only their diffs; tell the user in ≤ 6 lines where it stands before going on`);
+	console.log('');
+	await cmdHooks({ _: ['start', id] });
+}
+
+// ---------- handoff ----------
+// Checkpoints without reading and rewriting the file: Summary and Next are replaced, Done gets a line.
+function cmdHandoff(args) {
+	const root = mainCheckout(process.cwd());
+	const id = args._[0];
+	validId(id);
+	const hf = path.join(workDir(root, id), 'handoff.md');
+	if (!exists(hf)) die(`no handoff for "${id}": start it with relay state ${id} init`);
+	if (args.summary === undefined && args.next === undefined && args.done === undefined) return console.log(fs.readFileSync(hf, 'utf8'));
+	let text = fs.readFileSync(hf, 'utf8');
+	const section = (name, body, append) => {
+		const re = new RegExp(`(## ${name}\\n)([\\s\\S]*?)(?=\\n## |$)`);
+		if (!re.test(text)) text = `${text.trimEnd()}\n\n## ${name}\n`;
+		text = text.replace(re, (_, head, old) => {
+			const kept = append ? old.replace(/^\s*\([^)]*\)\s*$/m, '').trimEnd() : '';
+			return `${head}${kept ? `${kept}\n` : ''}${body.trim()}\n`;
+		});
+	};
+	if (args.summary !== undefined) section('Summary', String(args.summary));
+	if (args.done !== undefined) section('Done', `- ${String(args.done).replace(/^- /, '')}`, true);
+	if (args.next !== undefined) section('Next', String(args.next));
+	write(hf, text);
+	console.log(`${id}: handoff updated`);
+}
+
 // ---------- migrate from factory ----------
 // Reads .factory/config.json of a project set up with the older "factory" and writes the Relay equivalent.
 // A tracker Relay has no adapter for becomes a private integration in ~/.relay/integrations (never in the repo).
@@ -1383,7 +1455,7 @@ function cmdDoctor(args) {
 }
 
 // ---------- main ----------
-const VALUE_FLAGS = ['initials', 'port', 'site', 'team', 'org', 'tracker-project', 'vcs-project', 'file', 'events', 'phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug'];
+const VALUE_FLAGS = ['initials', 'port', 'site', 'team', 'org', 'tracker-project', 'vcs-project', 'file', 'events', 'phase', 'feature', 'parent', 'since', 'project', 'agents', 'replies', 'content', 'tracker', 'vcs', 'repo', 'base', 'agent', 'title', 'track', 'reason', 'files', 'text', 'text-file', 'slug', 'summary', 'next', 'done'];
 function parseArgs(argv) {
 	const args = { _: [] };
 	for (let i = 0; i < argv.length; i++) {
@@ -1411,6 +1483,8 @@ const HELP = `relay ${VERSION}
   worktree <id> [--slug words]                     create or reuse the item's worktree and branch, copy local files
   gate <id> [--all]                                protected files + build, lint, test from the main checkout's config
   state <id> init … [--phase build --feature slug --parent id --ready]   a planned task: status ready, no lock, until an agent picks it up
+  resume <id> --agent <name> [--take]                 pick an item up in one call: lock, state, handoff, git since base, next commands
+  handoff <id> [--summary "…"] [--next "…"] [--done "…"]   checkpoint: replace Summary and Next, add a line to Done (no flags: print it)
   state <id> split S-2,S-3                         close a feature item in its plan phase, recording its stories
   map [status [--files] | stamp [module…]]         is the map fresh, which files changed per module; record its commit
   auto <id>                                        may this item run without stopping (autonomy rules)
@@ -1427,7 +1501,7 @@ async function cmdDashboard(args) {
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
-const COMMANDS = { estimate: (a) => { try { cmdEstimate(a); } catch (e) { die(e.message); } }, order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { estimate: (a) => { try { cmdEstimate(a); } catch (e) { die(e.message); } }, order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, resume: cmdResume, handoff: cmdHandoff, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

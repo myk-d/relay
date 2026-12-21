@@ -8,6 +8,13 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
+## Unreleased
+
+- `relay resume <id> --agent <you>`: picking an item up is one call — it takes the lock, logs the resume and prints the state, the handoff (without empty sections), what git has since the base and the commands for every phase left. `relay-continue` starts with it.
+- `relay handoff <id> --summary … --next … [--done …]`: a checkpoint without reading and rewriting the file.
+- The handoff's `Done` names a test left red on purpose and the AC or decision behind it.
+- Resuming a half-done task (e2e `handoff`, 3 runs each): 11 calls instead of 15–17, about 30% cheaper, now close to resuming from git and the docs alone.
+
 ## 1.5.0 — 2026-12-16
 
 - Agents (roles and the builder) get only the tools they use: Read, Grep, Glob, Bash, Edit, Write. Every call of an agent carried the descriptions of all of the agent tool's tools, about 19k tokens; in scenario runs agents now use about 70% fewer tokens, and a whole task about 7–19% less. Run `relay update`.
