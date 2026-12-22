@@ -22,7 +22,7 @@ const runs = Number(opt('runs', 1));
 const compare = opt('compare');
 const keep = flag('keep');
 const dry = flag('dry');
-const names = argv.length ? argv : ALL.filter((n) => n !== 'estimate');
+const names = argv.length ? argv : ALL.filter((n) => n !== 'estimate' && !n.endsWith('-bare'));
 for (const n of names) if (!ALL.includes(n)) { console.error(`unknown scenario ${n}; have: ${ALL.join(', ')}`); process.exit(1); }
 
 const sh = (cwd, cmd, args, env = {}) => {
@@ -135,7 +135,7 @@ function runOnce(name, scenario) {
 	try { checks = scenario.checks(ctx).map(([what, ok]) => ({ what, ok: !!ok })); } catch (e) { checks = [{ what: `checks threw: ${e.message}`, ok: false }]; }
 	const usage = session ? transcriptUsage(session) : null;
 	if (!keep) fs.rmSync(dir, { recursive: true, force: true });
-	return { scenario: name, passed: checks.every((c) => c.ok), checks, cost: +cost.toFixed(2), minutes: +(ms / 60000).toFixed(1), usage, turns, dir: keep ? proj : undefined };
+	return { scenario: name, reference: !!scenario.reference, passed: checks.every((c) => c.ok), checks, cost: +cost.toFixed(2), minutes: +(ms / 60000).toFixed(1), usage, turns, dir: keep ? proj : undefined };
 }
 
 const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : `${Math.round(n / 1e3)}k`);
@@ -147,7 +147,7 @@ for (const name of names) {
 		const r = runOnce(name, scenario);
 		out.push(r);
 		const u = r.usage;
-		console.log(`${r.passed ? 'PASS' : 'FAIL'} · $${r.cost} · ${r.minutes} min${u ? ` · main ${u.main.calls} calls, ${k(u.main.input)} in (peak ${k(u.main.peak)}) · ${u.subagents.count} subagents ${k(u.subagents.input)} in` : ''}`);
+		console.log(`${r.passed ? 'PASS' : r.reference ? 'MISS (baseline)' : 'FAIL'} · $${r.cost} · ${r.minutes} min${u ? ` · main ${u.main.calls} calls, ${k(u.main.input)} in (peak ${k(u.main.peak)}) · ${u.subagents.count} subagents ${k(u.subagents.input)} in` : ''}`);
 		for (const c of r.checks) if (!c.ok) console.log(`   ✗ ${c.what}`);
 		if (r.dir) console.log(`   kept: ${r.dir}`);
 	}
@@ -174,4 +174,5 @@ if (compare) {
 		console.log(`${n.padEnd(10)} ${`${s.mainCalls.toFixed(0)} (${pct(s.mainCalls, b.mainCalls)})`.padEnd(16)} ${`${k(s.mainInput)} (${pct(s.mainInput, b.mainInput)})`.padEnd(19)} ${`${k(s.subInput)} (${pct(s.subInput, b.subInput)})`.padEnd(19)} $${s.cost.toFixed(2)} (${pct(s.cost, b.cost)})`);
 	}
 }
-process.exit(out.every((r) => r.passed) ? 0 : 1);
+// Baselines without Relay (`*-bare`) are expected to miss what only Relay carries: reported, never failing the run.
+process.exit(out.every((r) => r.passed || r.reference) ? 0 : 1);

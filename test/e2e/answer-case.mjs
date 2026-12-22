@@ -39,6 +39,8 @@ WAITING: When several items match the name, should remove() delete all of them o
 
 export function scenario({ withHandoff }) {
 	return {
+		// Without the handoff it is a baseline to compare with, not a check of Relay: run by name, never failing the run.
+		reference: !withHandoff,
 		about: withHandoff
 			? 'resume a task whose open question the user answered in the handoff'
 			: 'resume the same task from git, the ADR and the red test only',

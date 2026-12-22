@@ -53,6 +53,8 @@ Sources: docs/adr/0004-name-matching.md.
 
 export function scenario({ withHandoff }) {
 	return {
+		// Without the handoff it is a baseline to compare with, not a check of Relay: run by name, never failing the run.
+		reference: !withHandoff,
 		about: withHandoff
 			? 'resume a half-done task from Relay handoff + git, no chat'
 			: 'resume a half-done task from git, an ADR and a red test only',
