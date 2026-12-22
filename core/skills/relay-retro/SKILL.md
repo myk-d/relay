@@ -9,7 +9,7 @@ Scope: **$ARGUMENTS** — a feature slug, or `--since YYYY-MM-DD`; empty → the
 
 ## 1. Facts — computed, not recalled
 
-1. `relay report --feature <slug>` (or `--since …`): per task its time, gate failures, waits for the user, agents that worked on it, tokens and cache reads.
+1. `relay tidy` first (closes items whose PR was merged outside Relay), then `relay report --feature <slug>` (or `--since …`): per task its time, gate failures, waits for the user, agents that worked on it, tokens and cache reads.
 2. For the outliers only (the most tokens, any gate failure, any wait, any agent switch): read that task's `handoff.md` sections `Decisions & assumptions` and `Open questions`, and the report's `gate ✗` lines (why the gate failed). Nothing else.
 
 ## 2. Findings (≤ 15 lines)

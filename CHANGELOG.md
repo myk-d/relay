@@ -10,6 +10,9 @@ Skills in a repo that commits Relay's files run the CLI pinned to the version th
 
 ## Unreleased
 
+- `relay tidy [--dry]`: closes items whose PR was merged without `relay ship --pr`, and stories whose tasks are all done; lists active items untouched for a week. `relay doctor` warns about open items with a PR; `relay-retro` runs it first.
+- One stop instead of two at the end of a task: with a PR flow, the commit question and the PR question are asked together ("commit and open the PR · …").
+
 - `relay-retro` lists what Relay itself caused apart from the project's own fixes, anonymizes it and, after your yes, opens an issue for Relay with `relay report --anon` (no ids, titles, paths or decisions). Findings the current Relay already fixes are skipped.
 - The gate keeps why it failed in the item's history (`gate fail: <first error>`), and `relay report` lists it: gate.md is overwritten by the next run.
 

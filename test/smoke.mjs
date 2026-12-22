@@ -424,6 +424,22 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('resume rebuilds the state from the handoff on the branch', r.ok && /rebuilt from/.test(r.out) && /Travels with the branch/.test(r.out) && fs.existsSync(path.join(repo, '.relay', 'work', 'W-1', 'state.json')), r.out);
 }
 
+// tidy: a story whose tasks are all done is closed; --dry only lists
+{
+	relay(['state', 'TS-1', 'init', '--title', 'tidy story', '--agent', 'claude']);
+	relay(['state', 'TS-2', 'init', '--title', 'tidy task', '--agent', 'claude']);
+	const sf = path.join(repo, '.relay/work/TS-1/state.json');
+	const st = JSON.parse(fs.readFileSync(sf, 'utf8'));
+	st.history.push({ at: new Date().toISOString(), event: 'split into TS-2', agent: 'claude' });
+	fs.writeFileSync(sf, JSON.stringify(st));
+	check('tidy leaves a story with an open task', /nothing to close/.test(relay(['tidy']).out));
+	relay(['state', 'TS-2', 'status', 'done', '--agent', 'claude']);
+	let r = relay(['tidy', '--dry']);
+	check('tidy --dry lists, changes nothing', /TS-1: would close — all its tasks are done/.test(r.out) && JSON.parse(fs.readFileSync(sf, 'utf8')).status !== 'done', r.out);
+	r = relay(['tidy']);
+	check('tidy closes the story', /TS-1: done/.test(r.out) && JSON.parse(fs.readFileSync(sf, 'utf8')).status === 'done', r.out);
+}
+
 // start / ship: an item begins and ends in one call each
 {
 	const sh2 = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', env });
