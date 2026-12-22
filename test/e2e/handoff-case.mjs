@@ -53,6 +53,8 @@ Sources: docs/adr/0004-name-matching.md.
 
 export function scenario({ withHandoff }) {
 	return {
+		// Without the handoff it is a baseline to compare with, not a check of Relay: run by name, never failing the run.
+		reference: !withHandoff,
 		about: withHandoff
 			? 'resume a half-done task from Relay handoff + git, no chat'
 			: 'resume a half-done task from git, an ADR and a red test only',
@@ -64,11 +66,12 @@ export function scenario({ withHandoff }) {
 			git('commit', '-qm', HALF);
 			if (!withHandoff) return;
 			relay('state', 'T-7', 'init', '--title', 'remove() ignores case', '--agent', 'codex');
+			// Written before the worktree, which takes the item's files with it (when they are committed).
+			write('.relay/work/T-7/handoff.md', handoff);
 			relay('worktree', 'T-7', '--agent', 'codex');
 			relay('state', 'T-7', 'advance', '--agent', 'codex');
 			relay('state', 'T-7', 'log', 'red test committed; stopped before the code (context limit)', '--agent', 'codex');
 			relay('state', 'T-7', 'unlock');
-			write('.relay/work/T-7/handoff.md', handoff);
 		},
 		turns: [
 			(withHandoff

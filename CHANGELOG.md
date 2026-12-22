@@ -10,6 +10,7 @@ Skills in a repo that commits Relay's files run the CLI pinned to the version th
 
 ## Unreleased
 
+- e2e `answer`: a task stopped on a question the user answered in the handoff only; the agent must follow the answer. `answer-bare` runs the same task from git, the ADR and the red test, as a baseline. `*-bare` scenarios run only by name and never fail the run.
 - **UI extras:** short cards in `relay-task/extras/` — `ui-research` (how good products solve it, one recommendation with exact values), `motion` (when to animate, durations, springs, interruptible gestures), `break-ui` (worst-case data for QA), `mobile-web` (details that make a web app feel native on a phone). Not skills, so nothing loads into every session: a role reads one only for an item that changes screens or components, or when you ask.
 
 - `relay resume <id> --agent <you>`: picking an item up is one call — it takes the lock, logs the resume and prints the state, the handoff (without empty sections), what git has since the base and the commands for every phase left. `relay-continue` starts with it.
