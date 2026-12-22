@@ -8,11 +8,10 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
-## Unreleased
+## 1.6.0 — 2026-12-22
 
 - e2e `answer`: a task stopped on a question the user answered in the handoff only; the agent must follow the answer. `answer-bare` runs the same task from git, the ADR and the red test, as a baseline. `*-bare` scenarios run only by name and never fail the run.
 - **UI extras:** short cards in `relay-task/extras/` — `ui-research` (how good products solve it, one recommendation with exact values), `motion` (when to animate, durations, springs, interruptible gestures), `break-ui` (worst-case data for QA), `mobile-web` (details that make a web app feel native on a phone). Not skills, so nothing loads into every session: a role reads one only for an item that changes screens or components, or when you ask.
-
 - `relay resume <id> --agent <you>`: picking an item up is one call — it takes the lock, logs the resume and prints the state, the handoff (without empty sections), what git has since the base and the commands for every phase left. `relay-continue` starts with it.
 - **Work items' files travel with their branch.** `handoff.md`, reviews and QA move into the item's worktree and are committed with its code, so another machine and the base branch have them; `state.json` (lock, history) and `gate.md` stay local. On another machine `relay resume <id>` rebuilds the state from the committed handoff (it carries the track and phase). The gate ignores these files: committing a handoff doesn't make the gate stale or fail as a protected file. `git.commitWork` (default: same as `git.commitRelayFiles`) turns it off. Run `relay update`.
 - `relay start <id> --agent <you>` begins an item in one call (creates it or takes a planned one, locks, prints the map status, runs the start hook); `relay ship <id> --agent <you> --message …` ends it in one: re-runs a stale gate, commits only the named files without a worktree, moves to done, runs the done hook, rewrites the handoff and prints the cost (a PR flow finishes with `--pr <url>`). `relay-task` uses both.
