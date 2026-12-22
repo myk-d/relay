@@ -70,7 +70,7 @@ In your agent:
 | `relay-product` | writes `docs/product.md`, `architecture.md` and a features index from the project map and ≤ 5 questions |
 | `relay-review shared-lists` | architect, product, ux, qa (and security) review a shipped feature against its docs; you pick which findings become doc updates or new items |
 | `relay-pr-comments 57` | triages reviewers' comments with you, fixes in the item's worktree, gates, replies after your OK |
-| `relay-retro shared-lists` | after an epic: time, gate failures, waits and tokens per task from `relay report`, findings, and rule or agent-card changes you approve |
+| `relay-retro shared-lists` | after an epic: time, gate failures, waits and tokens per task from `relay report`, findings, rule or agent-card changes you approve, and (if you agree) an anonymized issue for what Relay itself should do better |
 | `relay-map` | builds or refreshes the project map that every role reads instead of exploring the code |
 | `relay-estimate` | implementation time in person-days per role, for a client or a team — a new project before any code, the whole project, one feature, or an update; asks for requirements, design, code branch and team first, then a planner and an estimator write `estimate.md` (MVP and after, team calendar by dependencies) and `estimate.csv` |
 
@@ -133,7 +133,7 @@ relay worktree <id> [--slug words]
 relay gate <id>
 relay map [status [--files] | stamp [module…]]
 relay cost <id>
-relay report [--feature slug]
+relay report [--feature slug] [--anon]
 relay estimate <dir> [--save]
 relay order <id> [<id>…]
 relay stats [--check] [--since date] [--json]

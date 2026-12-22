@@ -335,10 +335,13 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	fs.appendFileSync(path.join(repo, '.relay/work/D-1/handoff.md'), '\nFollowed decision 2026-01-02.\n');
 	r = relay(['report', '--feature', 'dz']);
 	check('report sees the citation', /decision 2026-01-02 \(design\.md\): D-1 cites it/.test(r.out), r.out);
+	r = relay(['report', '--feature', 'dz', '--anon']);
+	check('report --anon: no ids, titles or decision files; names where to report', r.ok && /^Relay \d+\.\d+\.\d+ · 1 items/.test(r.out) && /\| 1 \| /.test(r.out) && !/D-1|dz|design\.md/.test(r.out) && /Report to: https:\/\/github\.com\/myk-d\/relay\/issues/.test(r.out), r.out);
 	// A decision written after the item started stops the gate until the handoff cites it.
 	fs.appendFileSync(path.join(fd, 'design.md'), '- 2026-01-03 — retries are capped at 3 — load\n');
 	r = relay(['gate', 'D-1']);
 	check('gate fails on a decision written after the start', !r.ok && /decision 2026-01-03 in docs\/features\/dz\/design\.md was written after D-1 started/.test(r.out), r.out);
+	check('report keeps why the gate failed', /gate ✗ D-1: decision 2026-01-03/.test(relay(['report', '--feature', 'dz']).out));
 	fs.appendFileSync(path.join(repo, '.relay/work/D-1/handoff.md'), 'Followed decision 2026-01-03.\n');
 	r = relay(['gate', 'D-1']);
 	check('gate drops the decision once the handoff cites it', !/2026-01-03/.test(r.out), r.out);

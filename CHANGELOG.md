@@ -8,6 +8,11 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
+## Unreleased
+
+- `relay-retro` lists what Relay itself caused apart from the project's own fixes, anonymizes it and, after your yes, opens an issue for Relay with `relay report --anon` (no ids, titles, paths or decisions). Findings the current Relay already fixes are skipped.
+- The gate keeps why it failed in the item's history (`gate fail: <first error>`), and `relay report` lists it: gate.md is overwritten by the next run.
+
 ## 1.6.0 — 2026-12-22
 
 - e2e `answer`: a task stopped on a question the user answered in the handoff only; the agent must follow the answer. `answer-bare` runs the same task from git, the ADR and the red test, as a baseline. `*-bare` scenarios run only by name and never fail the run.
