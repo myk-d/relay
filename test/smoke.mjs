@@ -233,7 +233,7 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 {
 	const f = (rel) => fs.readFileSync(path.join(repo, rel), 'utf8');
 	check('UI extras generated as cards, not skills', ['ui-research', 'motion', 'break-ui', 'mobile-web'].every((x) => fs.existsSync(path.join(repo, `.claude/skills/relay-task/extras/${x}.md`))) && !fs.existsSync(path.join(repo, '.claude/skills/break-ui')));
-	check('all role subagents for claude', ['product', 'challenger', 'architect', 'data', 'ux', 'security', 'lead', 'reviewer', 'qa'].every((r) => fs.existsSync(path.join(repo, `.claude/agents/relay-${r}.md`))));
+	check('all role subagents for claude', ['product', 'challenger', 'architect', 'data', 'ux', 'security', 'lead', 'reviewer', 'qa', 'seo'].every((r) => fs.existsSync(path.join(repo, `.claude/agents/relay-${r}.md`))));
 	check('role instructions for every target', fs.existsSync(path.join(repo, '.agents/skills/relay-task/roles/architect.md')) && fs.existsSync(path.join(repo, '.agents/skills/relay-task/phases/design.md')));
 	check('architect on the large model, product on medium', /model: opus/.test(f('.claude/agents/relay-architect.md')) && /model: sonnet/.test(f('.claude/agents/relay-product.md')));
 	check('inline roles where there are no subagents', /no subagents/.test(f('.agents/skills/relay-task/phases/running-roles.md')) && /launch the `relay-<role>` subagent/.test(f('.claude/skills/relay-task/phases/running-roles.md')));

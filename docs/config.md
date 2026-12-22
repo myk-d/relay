@@ -131,7 +131,7 @@ Opening a pull request always asks, whatever the config says: you may want to lo
 
 | Key | Default | Meaning |
 |---|---|---|
-| `roles.<name>.mode` | from `core/roles.json` | `on` (runs in its phase), `request` (only when you ask), `signal` (when the item is risky or you ask), `off`. Roles: `product`, `challenger`, `architect`, `data`, `ux`, `security`, `lead`, `reviewer`, `qa`. |
+| `roles.<name>.mode` | from `core/roles.json` | `on` (runs in its phase), `request` (only when you ask), `signal` (when the item is risky or you ask), `off`. Roles: `product`, `challenger`, `architect`, `data`, `ux`, `security`, `lead`, `reviewer`, `qa`, `seo`. |
 | `roles.<name>.tier` | from `core/roles.json` | `small`, `medium` or `large`. |
 | `review.code` | `risky` | Items with risky signals always get the reviewer. For the rest: `always` runs it, `risky` offers it in the summary, `ask` asks. |
 | `models.<agent>` | `claude`: `haiku` / `sonnet` / `opus` | The real model for each tier in that coding agent. Used for Claude Code subagents. |

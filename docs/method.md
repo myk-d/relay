@@ -50,6 +50,7 @@ A new feature goes through all phases; a bug or a small change is only phase 5. 
 | lead | epics → stories → tasks, order, sizes | medium |
 | reviewer | clean-context code review against the task, story and rules | medium |
 | qa | test scenarios, manual checklist, user-level check | medium |
+| seo | public pages for search engines and link previews, on request | medium |
 
 Inside a phase an agent runs as a subagent that gets file paths, not contents, and returns a document or at most 15 lines of findings. You can also talk to one directly with `relay-agent <role>`: it discusses with you and writes or updates its own document, without starting a task.
 
