@@ -8,7 +8,7 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
-## Unreleased
+## 1.7.0 — 2026-12-22
 
 - **seo agent** (on request): audits public pages for search engines and link previews (indexing, titles and meta, sitemap, structured data, speed signals) and its findings become the item's plan; reviews changes to such pages when asked. `relay-task "SEO of the site"`, or `relay-agent seo`.
 - `relay tidy [--dry]`: closes items whose PR was merged without `relay ship --pr`, and stories whose tasks are all done; lists active items untouched for a week. `relay doctor` warns about open items with a PR; `relay-retro` runs it first.
