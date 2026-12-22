@@ -686,7 +686,8 @@ function cmdGate(args) {
 	const report = `# Gate ${id}\n${summary}\n\n${errs}${lines.join('\n')}\n`;
 	write(path.join(workDir(root, id), 'gate.md'), report);
 	st.gate = { pass, summary, at: now(), fingerprint: fingerprint(dir), files: changed.length };
-	saveState(root, st, `gate ${pass ? 'pass' : 'fail'}`, args.agent);
+	// The history keeps why it failed (gate.md is overwritten by the next run), for relay report and relay-retro.
+	saveState(root, st, pass ? 'gate pass' : `gate fail: ${(errors[0] ?? summary).replace(/\s+/g, ' ').slice(0, 120)}`, args.agent);
 	console.log(`${summary} — ${slash(path.relative(process.cwd(), path.join(workDir(root, id), 'gate.md')) || 'gate.md')}`);
 	// Print the error lines too, so finding the cause doesn't take extra reads of gate.md.
 	for (const e of errors) console.log(`  ${e}`);
@@ -1084,9 +1085,12 @@ function cmdReport(args) {
 		return {
 			id: s.id, track: s.track, status: s.status, time: hours(begun, done ?? (s.status === 'done' ? s.updated : null)),
 			gateFails: h.filter((x) => /^gate fail/.test(x.event)).length,
+			failWhy: h.filter((x) => /^gate fail: /.test(x.event)).map((x) => x.event.slice(11)),
 			waits: h.filter((x) => /^status (waiting|blocked)/.test(x.event)).length,
 			agents: [...new Set([...h.map((x) => x.agent), s.lastAgent].map(usage.agentName).filter((a) => a && !['cli', 'user'].includes(a)))].join('+') || '—',
 			io: Math.round(u.input + u.output), cache: Math.round(u.cacheRead), title: s.title,
+			// Tokens come from Claude Code's transcripts only: another agent's work isn't 0, it isn't measured.
+			measured: Math.round(u.input + u.output) > 0 || !/antigravity|codex|gemini|cursor|copilot/.test([...h.map((x) => usage.agentName(x.agent) ?? '')].join(' ')),
 		};
 	});
 	// A decision changed while the feature was in progress → every item worked on since should cite it (by date) in its handoff.
@@ -1101,10 +1105,19 @@ function cmdReport(args) {
 		rows[i].decisions = applies.map(({ date, file }) => ({ date, file, cited: handoff.includes(date) }));
 	}
 	if (args.json) return console.log(JSON.stringify(rows, null, 2));
+	// For a report to Relay's maintainers: no ids, titles, paths or decision files, only what Relay did. Markdown, ready for an issue.
+	if (args.anon) {
+		const pkg = readJson(path.join(HOME, 'package.json'));
+		console.log(`Relay ${pkg.version} · ${rows.length} items · vcs ${cfg.vcs.type} · tracker ${cfg.tracker?.type ?? 'none'} · agents ${[...new Set(rows.flatMap((r) => r.agents.split('+')))].filter((a) => a !== '—').join(', ') || '—'}\n`);
+		console.log('| # | track | status | time | gate fails | waits | agents | tokens | cache reads |\n|---|---|---|---|---|---|---|---|---|');
+		rows.forEach((r, i) => console.log(`| ${i + 1} | ${r.track} | ${r.status} | ${r.time} | ${r.gateFails} | ${r.waits} | ${r.agents} | ${r.measured ? k(r.io) : 'n/a'} | ${r.measured ? k(r.cache) : 'n/a'} |`));
+		return console.log(`\nReport to: ${pkg.bugs?.url ?? 'Relay\'s issue tracker'}`);
+	}
 	console.log('id             track    status   time    gate✗ waits agents          tokens  cache   title');
-	for (const r of rows) console.log(`${r.id.padEnd(14)} ${r.track.padEnd(8)} ${r.status.padEnd(8)} ${r.time.padEnd(7)} ${String(r.gateFails).padEnd(5)} ${String(r.waits).padEnd(5)} ${r.agents.padEnd(15)} ${k(r.io).padEnd(7)} ${k(r.cache).padEnd(7)} ${r.title}`);
+	for (const r of rows) console.log(`${r.id.padEnd(14)} ${r.track.padEnd(8)} ${r.status.padEnd(8)} ${r.time.padEnd(7)} ${String(r.gateFails).padEnd(5)} ${String(r.waits).padEnd(5)} ${r.agents.padEnd(15)} ${(r.measured ? k(r.io) : 'n/a').padEnd(7)} ${(r.measured ? k(r.cache) : 'n/a').padEnd(7)} ${r.title}`);
 	const sum = (f) => rows.reduce((a, r) => a + r[f], 0);
 	const top = [...rows].sort((a, b) => b.cache - a.cache)[0];
+	for (const r of rows) for (const why of r.failWhy) console.log(`gate ✗ ${r.id}: ${why}`);
 	for (const r of rows) for (const d of r.decisions ?? []) console.log(d.cited ? `decision ${d.date} (${d.file}): ${r.id} cites it` : `⚠ decision ${d.date} (${d.file}) changed an earlier one: ${r.id}'s handoff doesn't cite it — check it follows the new decision`);
 	console.log(`${rows.length} item(s) · gate failures ${sum('gateFails')} · waits ${sum('waits')} · tokens ${k(sum('io'))} · cache reads ${k(sum('cache'))}${top?.cache ? ` · most context: ${top.id}` : ''}`);
 }
@@ -1610,7 +1623,7 @@ const HELP = `relay ${VERSION}
   migrate [--dry-run] [--notes] [--initials md]     move a project set up with factory to Relay
   dashboard [--port 4318] [--open] [--ensure]      local board of all items in your Relay projects; --ensure starts it in the background only if it isn't running
   estimate <dir> [--save] [--json]                  totals of an estimate.json (PERT, level, overheads, MVP, 80% range, team calendar, changes) into estimate.md and estimate.csv
-  report [--feature slug] [--since YYYY-MM-DD] [--json]   per item: time, gate failures, waits, agents, tokens, changed decisions cited — facts for relay-retro
+  report [--feature slug] [--since YYYY-MM-DD] [--json|--anon]   per item: time, gate failures and why, waits, agents, tokens, changed decisions cited — facts for relay-retro; --anon: no ids or titles, for a report to Relay
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
 async function cmdDashboard(args) {
 	const { startDashboard, ensureDashboard } = await import('./dashboard.mjs');
