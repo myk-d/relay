@@ -1484,6 +1484,47 @@ function cmdList() {
 	items.sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''));
 	for (const s of items) console.log(`${s.id.padEnd(14)} ${s.track.padEnd(8)} ${s.phase.padEnd(8)} ${s.status.padEnd(8)} ${(s.lock?.agent ?? '').padEnd(10)} ${s.title}${s.waiting ? ` — WAITING: ${s.waiting}` : ''}`);
 }
+// Items Relay still shows as open whose work is finished elsewhere: the PR was merged without `relay ship --pr`, or every
+// task of a split story is done. Closes them (done hooks too); --dry only lists. Old active items without a PR are listed.
+async function cmdTidy(args) {
+	const root = mainCheckout(process.cwd());
+	const cfg = loadConfig(root);
+	const dir = path.join(root, '.relay', 'work');
+	const all = exists(dir) ? fs.readdirSync(dir).filter((d) => exists(path.join(dir, d, 'state.json'))).map((d) => readJson(path.join(dir, d, 'state.json'))) : [];
+	const open = all.filter((s) => s.status !== 'done');
+	const done = new Set(all.filter((s) => s.status === 'done').map((s) => s.id));
+	const close = [];
+	for (const st of open) {
+		let why = null;
+		if (st.pr && cfg.vcs.type === 'github') {
+			const r = spawnSync('gh', ['pr', 'view', st.pr, '--json', 'state', '-q', '.state'], { cwd: root, encoding: 'utf8', timeout: 15000 });
+			if (r.stdout?.trim() === 'MERGED') why = `PR merged (${st.pr})`;
+		}
+		const split = (st.history ?? []).map((h) => h.event.match(/^split into (.+)$/)?.[1]).filter(Boolean).pop();
+		if (!why && split) {
+			const kids = split.split(/,\s*/);
+			if (kids.every((k) => done.has(k) || close.some((c) => c.st.id === k))) why = `all its tasks are done (${kids.join(', ')})`;
+		}
+		if (why) close.push({ st, why });
+	}
+	// A story's tasks may close in this same pass: check the stories again.
+	for (const st of open.filter((s) => !close.some((c) => c.st === s))) {
+		const split = (st.history ?? []).map((h) => h.event.match(/^split into (.+)$/)?.[1]).filter(Boolean).pop();
+		if (split && split.split(/,\s*/).every((k) => done.has(k) || close.some((c) => c.st.id === k))) close.push({ st, why: `all its tasks are done (${split})` });
+	}
+	for (const { st, why } of close) {
+		if (args.dry) { console.log(`${st.id}: would close — ${why}`); continue; }
+		st.phase = 'done'; st.status = 'done'; st.lock = null; delete st.waiting;
+		saveState(root, st, `closed by tidy: ${why}`, args.agent ?? 'cli');
+		console.log(`${st.id}: done — ${why}`);
+		await cmdHooks({ _: ['done', st.id] });
+	}
+	const old = Date.now() - 7 * 864e5;
+	for (const st of open.filter((s) => !close.some((c) => c.st === s) && s.status === 'active' && Date.parse(s.updated ?? s.created) < old))
+		console.log(`⚠ ${st.id} active, untouched since ${(st.updated ?? st.created).slice(0, 10)}: relay-continue ${st.id}, or relay state ${st.id} status done|blocked --reason "…"`);
+	if (!close.length) console.log('nothing to close');
+}
+
 // Checks what a session needs before it starts: tools and sign-ins, the gate's commands, the generated files.
 // Each problem comes with what to do; exit 1 when something blocks work.
 function cmdDoctor(args) {
@@ -1578,6 +1619,12 @@ function cmdDoctor(args) {
 		if (lines > 300) warn(`${f}: ${lines} lines — read on every turn; over ~300 costs tokens all the time`);
 	}
 	if (args.verbose) for (const o of out) console.log(`  ${o.rel}`);
+	// Open items that have a PR: if it was merged outside Relay, they stay open forever (no network here: tidy asks the code host).
+	{
+		const wd = path.join(root, '.relay', 'work');
+		const withPr = (exists(wd) ? fs.readdirSync(wd) : []).filter((d) => exists(path.join(wd, d, 'state.json'))).map((d) => readJson(path.join(wd, d, 'state.json'))).filter((s) => s.pr && s.status !== 'done');
+		if (withPr.length) warn(`${withPr.length} open item(s) with a PR (${withPr.slice(0, 5).map((s) => s.id).join(', ')}) — relay tidy closes those already merged`);
+	}
 	console.log(`\n${bad ? `${bad} problem(s)` : 'ready'}${warns ? `, ${warns} warning(s)` : ''}`);
 	if (bad) process.exitCode = 1;
 }
@@ -1605,6 +1652,7 @@ const HELP = `relay ${VERSION}
   update [--force] [--dry-run]                     regenerate skills and roles from .relay/config.json
   doctor [--verbose]                               check tools, sign-ins, gate commands and generated files
   list                                             work items in this project
+  tidy [--dry]                                     close items whose PR was merged or whose tasks are all done; list old active ones
   state <id> init --title "…" [--track quick|standard|full] --agent <name>
   state <id> [get|lock|unlock|advance|track <t>|status <s> [--reason "…"]|set k=v|log "…"] [--agent <name>] [--json]
   track [<id>] [--files a,b] [--text-file f]       suggest a track from cheap signals
@@ -1631,7 +1679,7 @@ async function cmdDashboard(args) {
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
-const COMMANDS = { estimate: (a) => { try { cmdEstimate(a); } catch (e) { die(e.message); } }, order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, state: cmdState, resume: cmdResume, handoff: cmdHandoff, start: cmdStart, ship: cmdShip, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { estimate: (a) => { try { cmdEstimate(a); } catch (e) { die(e.message); } }, order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, tidy: cmdTidy, state: cmdState, resume: cmdResume, handoff: cmdHandoff, start: cmdStart, ship: cmdShip, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

@@ -134,6 +134,7 @@ relay gate <id>
 relay map [status [--files] | stamp [module…]]
 relay cost <id>
 relay report [--feature slug] [--anon]
+relay tidy [--dry]
 relay estimate <dir> [--save]
 relay order <id> [<id>…]
 relay stats [--check] [--since date] [--json]
