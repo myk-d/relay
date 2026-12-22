@@ -9,5 +9,6 @@
 	"reviewer": { "tier": "medium", "default": "on", "description": "Clean-context code review of a work item's changes: AC coverage, bugs, scope, tests, safety." },
 	"qa": { "tier": "medium", "default": "on", "description": "Hunts for bugs in unusual cases: writes and runs edge-case tests against a change, reports failures, and gives manual steps for what tests cannot reach." },
 	"planner": { "tier": "medium", "default": "request", "description": "For an estimate: turns requirements, tickets and code into one deduplicated list of features, stories and tasks, marking what already exists." },
-	"estimator": { "tier": "large", "default": "request", "description": "For an estimate: optimistic, likely and pessimistic hours per role for each planned task, from requirements, design and code, with assumptions and risks." }
+	"estimator": { "tier": "large", "default": "request", "description": "For an estimate: optimistic, likely and pessimistic hours per task and role, with assumptions and risks." },
+	"seo": { "tier": "medium", "default": "request", "description": "On request: SEO audit or review of public pages." }
 }
