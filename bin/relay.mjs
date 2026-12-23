@@ -173,8 +173,9 @@ function saveState(root, st, event, agent) {
 	if (st.history.length > 200) st.history = st.history.slice(-200);
 	writeJson(stateFile(root, st.id), st);
 	// The committed handoff carries track and phase, so another machine can rebuild the state from it.
+	// Not once the item is done: its last commit is already made, and the handoff there must stay as committed.
 	const hf = path.join(itemDir(root, st), 'handoff.md');
-	if (exists(hf)) {
+	if (st.phase !== 'done' && exists(hf)) {
 		const mark = `<!-- relay: track ${st.track} · phase ${st.phase} -->`;
 		const text = fs.readFileSync(hf, 'utf8');
 		if (!text.includes(mark)) write(hf, /<!-- relay: track \w+ · phase \w+ -->/.test(text) ? text.replace(/<!-- relay: track \w+ · phase \w+ -->/, mark) : text.replace(/^(# .*\n)/, `$1${mark}\n`));
@@ -1345,6 +1346,9 @@ async function cmdShip(args) {
 		st = loadState(root, id);
 		if (st.phase !== 'ship') die(`"${id}" is in ${st.phase}: ship needs the gate passed (phase verify or ship)`);
 		const dir = st.worktree && exists(st.worktree) ? st.worktree : root;
+		// The handoff goes into the same commit: written after it, the branch would carry the old one and the worktree stay dirty.
+		const rewrite = args.summary !== undefined || args.next !== undefined || args.done !== undefined;
+		if (rewrite) cmdHandoff({ ...args, _: [id] });
 		if (args.message) {
 			const files = args.files ? String(args.files).split(',').map((f) => f.trim()).filter(Boolean) : null;
 			if (!files && dir === root) die('no worktree: name what to commit with --files a,b (so nothing unrelated in the main checkout goes in)');
@@ -1356,14 +1360,12 @@ async function cmdShip(args) {
 			} else say('nothing new to commit');
 		}
 		if (cfg.vcs.pr) {
-			if (args.summary !== undefined || args.next !== undefined) cmdHandoff({ ...args, _: [id] });
 			return say(`next: push the branch and open the PR as vcs.md says, then \`relay ship ${id} --agent ${agent} --pr <url>\``);
 		}
 	}
 	cmdState({ _: [id, 'advance'], agent });
 	await cmdHooks({ _: ['done', id] });
-	if (args.summary !== undefined || args.next !== undefined || args.done !== undefined) cmdHandoff({ ...args, _: [id] });
-	else say(`rewrite the handoff: \`relay handoff ${id} --summary "<what shipped>" --next "<what is left, or: nothing open>"\``);
+	if (!args.pr && !(args.summary !== undefined || args.next !== undefined || args.done !== undefined)) say(`rewrite the handoff: \`relay handoff ${id} --summary "<what shipped>" --next "<what is left, or: nothing open>"\``);
 	cmdCost({ _: [id] });
 }
 
