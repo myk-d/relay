@@ -464,6 +464,7 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('ship in a PR flow commits, then waits for the PR', !g.ok || (r.ok && /relay ship Q-1 --agent claude --pr/.test(r.out)), r.out);
 	r = relay(['ship', 'Q-1', '--agent', 'claude', '--pr', 'https://example.com/pr/1']);
 	check('ship commits only the named files; --pr closes the item', !g.ok || (r.ok && /^feat: ship me\n\n(\.relay\/work\/Q-1\/handoff\.md\n)?shipped\.txt\n*$/.test(last) && /: done/.test(r.out) && /Claude Code/.test(r.out) && /## Summary\nShipped\./.test(fs.readFileSync(path.join(repo, '.relay', 'work', 'Q-1', 'handoff.md'), 'utf8'))), `${g.out}\n${r.out}\n${last}`);
+	check('the commit carries the rewritten handoff, and closing leaves it clean', !g.ok || (/## Summary\nShipped\./.test(sh2('show', 'HEAD:.relay/work/Q-1/handoff.md').stdout) && sh2('status', '--porcelain', '--', '.relay/work/Q-1/handoff.md').stdout.trim() === ''), sh2('status', '--porcelain').stdout);
 	fs.rmSync(path.join(repo, 'stray.txt'));
 }
 
