@@ -17,5 +17,8 @@
 
 ## Open questions
 
+## For other tasks
+(notes a later item needs from this one: where to plug in, ports, helpers; `relay handoff --next` and `relay ship` keep them)
+
 ## Next
-(1–3 concrete lines; waiting for the user → start with "WAITING: <exact question>")
+(1–3 concrete lines about this item only; waiting for the user → start with "WAITING: <exact question>")

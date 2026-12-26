@@ -403,6 +403,12 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	r2 = relay(['handoff', 'R-1', '--summary', 'Code done, gate next.', '--done', 'remove() fixed', '--next', '1. relay gate R-1']);
 	const h = fs.readFileSync(hf, 'utf8');
 	check('handoff checkpoint replaces Summary and Next, adds to Done', r2.ok && /## Summary\nCode done, gate next\.\n/.test(h) && !/Half done/.test(h) && /## Done\n(?:.*\n)*?- remove\(\) fixed\n/.test(h) && /## Next\n1\. relay gate R-1\n/.test(h) && /## Plan/.test(h), h);
+	fs.writeFileSync(hf, h.replace(/## Next\n[\s\S]*$/, '## Next\n1. relay gate R-1\n2. T-7: plug into `Admin.tsx`; emulator on 9199.\n'));
+	const r3 = relay(['handoff', 'R-1', '--next', 'Merge the PR.']);
+	const h3 = fs.readFileSync(hf, 'utf8');
+	check('replacing Next keeps the lines about other items in For other tasks', r3.ok && /## For other tasks\n- T-7: plug into `Admin\.tsx`; emulator on 9199\.\n\n## Next\nMerge the PR\.\n$/.test(h3) && !/relay gate R-1/.test(h3) && /kept in "For other tasks"/.test(r3.out), h3);
+	relay(['handoff', 'R-1', '--next', 'Still merge.']);
+	check('a second replace does not copy them twice', (fs.readFileSync(hf, 'utf8').match(/T-7: plug/g) ?? []).length === 1);
 	relay(['state', 'R-2', 'init', '--title', 'Planned', '--ready']);
 	check('resume sends a planned task to relay-task', /relay-task R-2/.test(relay(['resume', 'R-2', '--agent', 'claude']).out));
 }
