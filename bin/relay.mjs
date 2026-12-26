@@ -1293,9 +1293,29 @@ function cmdHandoff(args) {
 	};
 	if (args.summary !== undefined) section('Summary', String(args.summary));
 	if (args.done !== undefined) section('Done', `- ${String(args.done).replace(/^- /, '')}`, true);
-	if (args.next !== undefined) section('Next', String(args.next));
+	let kept = 0;
+	if (args.next !== undefined) {
+		// Next is this item's own next step. Lines in the old Next about other items (agents leave notes for later tasks
+		// there) move to "For other tasks" instead of being lost when Next is replaced, as at ship.
+		const next = String(args.next);
+		const old = text.match(/## Next\n([\s\S]*?)(?=\n## |$)/)?.[1] ?? '';
+		const others = old.split('\n').map((l) => l.trim()).filter((l) => l && !/^\(.*\)$/.test(l))
+			.filter((l) => (l.match(/\b[A-Z][A-Z0-9]*-\d+\b/g) ?? []).some((x) => x !== id) && !next.includes(l.replace(/^(\d+\.|[-*])\s+/, '')))
+			.map((l) => `- ${l.replace(/^(\d+\.|[-*])\s+/, '')}`);
+		if (others.length) {
+			const re = /(## For other tasks\n)([\s\S]*?)(?=\n## |$)/;
+			if (!re.test(text)) text = /\n## Next\n/.test(text) ? text.replace(/\n## Next\n/, '\n## For other tasks\n\n## Next\n') : `${text.trimEnd()}\n\n## For other tasks\n`;
+			text = text.replace(re, (_, head, body) => {
+				const have = body.replace(/^\s*\([^)]*\)\s*$/m, '').trimEnd();
+				const add = others.filter((l) => !have.includes(l.slice(2)));
+				kept = add.length;
+				return `${head}${[have, ...add].filter(Boolean).join('\n')}\n`;
+			});
+		}
+		section('Next', next);
+	}
 	write(hf, text);
-	console.log(`${id}: handoff updated`);
+	console.log(`${id}: handoff updated${kept ? ` (${kept} line(s) of Next about other items kept in "For other tasks")` : ''}`);
 }
 
 // ---------- start / ship ----------
@@ -1664,7 +1684,7 @@ const HELP = `relay ${VERSION}
   start <id> --agent <name> [--title "…" --track t --feature slug] [--take]   begin an item: init or take a planned one, lock, map status, hooks start
   ship <id> --agent <name> [--message "…" --files a,b] [--summary "…" --next "…"]   end it: advance past verify, commit, done, hooks, handoff, cost (PR flow: then --pr <url>)
   resume <id> --agent <name> [--take]                 pick an item up in one call: lock, state, handoff, git since base, next commands
-  handoff <id> [--summary "…"] [--next "…"] [--done "…"]   checkpoint: replace Summary and Next, add a line to Done (no flags: print it)
+  handoff <id> [--summary "…"] [--next "…"] [--done "…"]   checkpoint: replace Summary and Next (lines about other items move to "For other tasks"), add a line to Done (no flags: print it)
   state <id> split S-2,S-3                         close a feature item in its plan phase, recording its stories
   map [status [--files] | stamp [module…]]         is the map fresh, which files changed per module; record its commit
   auto <id>                                        may this item run without stopping (autonomy rules)

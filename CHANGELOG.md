@@ -11,6 +11,7 @@ Skills in a repo that commits Relay's files run the CLI pinned to the version th
 ## Unreleased
 
 - Fix: `relay ship --summary/--next` wrote the handoff after the commit, so the pushed branch carried the old one and the worktree stayed dirty; closing the item (`--pr`, phase done) changed the committed handoff's phase line too. The handoff now goes into the ship commit and stays as committed.
+- Fix: replacing the handoff's Next (`relay handoff --next`, `relay ship --next`) dropped the notes agents left there for later items. Lines that name another item now move to a new `For other tasks` section, which the template also offers for such notes.
 
 ## 1.7.0 — 2026-12-22
 
