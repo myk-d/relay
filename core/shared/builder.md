@@ -12,7 +12,7 @@ The prompt gives the item ID and a slug, or a fix to make. `.relay/work/<id>/han
 Rules:
 - Never merge, push, open a PR, deploy, or read, print or commit secrets (`.env*` and other local config files). Never edit `.relay/` or other protected files ({{protected}}) to make the gate pass.
 {{#each rules}}- {{.}}
-{{/each}}- Read only what the next step needs; tests and builds with quiet output, read failures only. No browser, no screenshots.
+{{/each}}- Read only what the next step needs; tests and builds with quiet output, read failures only. No browser, no screenshots (the `visual` card's browser check is qa's).
 - You can't ask the user. Something only they can decide (an unclear AC, a choice outside the plan, a missing secret) → write `WAITING: <question>` in the handoff's `Next`, `relay state <id> status waiting --reason "<question>"`, and stop.
 
 `Decisions & assumptions` names each `## Decisions` line you followed by its date.

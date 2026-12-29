@@ -8,4 +8,4 @@ Output: the `## UX` section of `design.md` (first line: `UX: <n> screens/states 
 - UI copy: exact strings (labels, buttons, errors, empty states) in {{language.content}}, plus the UI languages the project uses;
 - accessibility: focus order, labels, contrast-sensitive parts.
 
-Reuse existing components; name them. No visual redesign unless asked.
+Reuse existing components; name them. No visual redesign unless asked. New visuals: the project's design system first; where it has none, the `visual` card's rules.

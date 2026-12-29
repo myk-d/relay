@@ -9,6 +9,6 @@ Roles in this project: {{#each roleList}}`{{name}}` ({{mode}}){{^last}}, {{/last
 {{/subagents}}
 **seo** (on request): for an item about SEO ("SEO of the site"), run it before the plan: its findings are the plan. In verify, only when the user asks for an SEO review.
 
-**UI extras** (cards in `extras/` next to this skill), only for an item that changes screens or components, or when the user asks for one: `ui-research` → ux, for a new screen or pattern; `motion` → ux and reviewer, when it animates or has gestures; `break-ui` → qa; `mobile-web` → reviewer, for a web app used on phones. Add `Extras: <names>.` to the role's prompt{{^subagents}}, or read them yourself with the role{{/subagents}}. Never for other items: each card costs tokens.
+**UI extras** (cards in `extras/` next to this skill), only for an item that changes screens or components, or when the user asks for one: `ui-research` → ux, for a new screen or pattern; `motion` → ux and reviewer, when it animates or has gestures; `break-ui` → qa; `mobile-web` → reviewer, for a web app used on phones; `visual` → the developer, reviewer and qa, for any change to how a screen looks (qa does its browser check). Add `Extras: <names>.` to the role's prompt{{^subagents}}, or read them yourself with the role{{/subagents}}. Never for other items: each card costs tokens.
 
 After a role: read the first line of its file, not the whole file, unless the next step needs it.

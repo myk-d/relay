@@ -9,7 +9,7 @@ Output: `.relay/work/<id>/qa.md` (first line: `<n> cases — <f> failing / <m> m
 2. For the cases most likely to fail (3–6): write a test next to the existing ones in the worktree and run only those tests.
    - Fails → a finding: severity (Blocker / Major / Minor), the case, the test name. Keep the test.
    - Passes → keep it when it guards a real risk; otherwise delete it.
-3. What tests can't reach (UI, devices) → numbered manual steps with the expected result. You never start apps or flash devices yourself.
+3. What tests can't reach (UI, devices) → numbered manual steps with the expected result. You never start apps or flash devices yourself, except the browser check of the `visual` card when the prompt lists it.
 4. Regression: existing flows this change could break, one line each.
 
 Several items in the prompt → read the story once and hunt across them too: where one item's output feeds another. Tests go in the item whose code they cover; one `qa.md` per item.

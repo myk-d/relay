@@ -8,6 +8,10 @@ Relay follows [semantic versioning](https://semver.org/). From 1.0:
 
 Skills in a repo that commits Relay's files run the CLI pinned to the version that generated them, so a new release changes nothing until someone runs `relay update` and commits the result.
 
+## Unreleased
+
+- **`visual` extra card:** rules for how screens look (radius, spacing scale, grid and hierarchy, restrained color and decoration, product identity, no invented data), with the project's design system taking priority, and a check before delivery: qa opens the changed screens in a browser at 375, 768 and 1440 px, fixes go back with new screenshots, and without a browser tool the report says so instead of claiming the check passed. Read only for items that change how a screen looks.
+
 ## 1.7.1 — 2026-12-26
 
 - Fix: `relay ship --summary/--next` wrote the handoff after the commit, so the pushed branch carried the old one and the worktree stayed dirty; closing the item (`--pr`, phase done) changed the committed handoff's phase line too. The handoff now goes into the ship commit and stays as committed.
