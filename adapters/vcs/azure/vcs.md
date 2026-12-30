@@ -11,4 +11,4 @@ Organization `{{vcs.org}}`, project `{{vcs.project}}`, repository `{{vcs.repo}}`
 | review threads | `az devops invoke --org {{vcs.org}} --area git --resource pullRequestThreads --route-parameters project="{{vcs.project}}" repositoryId={{vcs.repo}} pullRequestId=<n> --api-version 7.1` (open = `status: active`; skip system threads) |
 | reply in a thread | same `invoke` with `--resource pullRequestThreadComments --route-parameters … threadId=<id> --http-method POST --in-file <json {"content":"<text>","parentCommentId":1}>` |
 
-Description: what and why in 2–4 lines, AC checklist, tests added, gate summary line, item link. Never merge or complete the PR: that is the user's call.
+Description: what and why in 2–4 lines, AC checklist, tests added, gate summary line, the `Rollback:` line if `relay ship` printed one, item link. Never merge or complete the PR: that is the user's call.

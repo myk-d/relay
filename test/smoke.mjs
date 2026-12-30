@@ -462,11 +462,14 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	relay(['state', 'Q-1', 'advance', '--agent', 'claude']);
 	fs.writeFileSync(path.join(repo, 'shipped.txt'), 'shipped\n');
 	fs.writeFileSync(path.join(repo, 'stray.txt'), 'not mine\n');
+	const qh = path.join(repo, '.relay/work/Q-1/handoff.md');
+	fs.writeFileSync(qh, fs.readFileSync(qh, 'utf8').replace('## Plan\n', '## Plan\nRollback: revert the commit\n'));
 	const g = relay(['gate', 'Q-1']);
 	r = relay(['ship', 'Q-1', '--agent', 'claude', '--message', 'feat: ship me']);
 	check('ship without a worktree needs --files', !r.ok && /--files/.test(r.out), r.out);
 	r = relay(['ship', 'Q-1', '--agent', 'claude', '--message', 'feat: ship me', '--files', 'shipped.txt', '--summary', 'Shipped.', '--next', 'nothing open']);
 	const last = sh2('show', '--name-only', '--format=%s', 'HEAD').stdout;
+	check('ship prints the Rollback line for the PR body', g.ok && /for the PR body: Rollback: revert the commit/.test(r.out), r.out);
 	check('ship in a PR flow commits, then waits for the PR', !g.ok || (r.ok && /relay ship Q-1 --agent claude --pr/.test(r.out)), r.out);
 	r = relay(['ship', 'Q-1', '--agent', 'claude', '--pr', 'https://example.com/pr/1']);
 	check('ship commits only the named files; --pr closes the item', !g.ok || (r.ok && /^feat: ship me\n\n(\.relay\/work\/Q-1\/handoff\.md\n)?shipped\.txt\n*$/.test(last) && /: done/.test(r.out) && /Claude Code/.test(r.out) && /## Summary\nShipped\./.test(fs.readFileSync(path.join(repo, '.relay', 'work', 'Q-1', 'handoff.md'), 'utf8'))), `${g.out}\n${r.out}\n${last}`);
@@ -497,6 +500,69 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('report splits a shared session between overlapping items', o('O-1').cache === o('O-2').cache && o('O-1').cache <= 2000 && o('O-1').cache > 0, JSON.stringify(rows.filter((x) => /^O-/.test(x.id))));
 	relay(['state', 'O-1', 'unlock', '--agent', 'claude']);
 	relay(['state', 'O-2', 'unlock', '--agent', 'claude']);
+}
+
+// checks.custom, repeats, time split, findings, rollback, start time
+{
+	const lf = path.join(repo, '.relay/local.json'); // the config itself is protected: changing it here would fail the gate
+	const before = fs.existsSync(lf) ? fs.readFileSync(lf, 'utf8') : null;
+	const setCustom = (custom) => fs.writeFileSync(lf, JSON.stringify({ ...JSON.parse(before ?? '{}'), checks: { custom } }));
+	const stf = (id) => path.join(repo, '.relay/work', id, 'state.json');
+	const edit = (id, f) => { const st = JSON.parse(fs.readFileSync(stf(id), 'utf8')); f(st); fs.writeFileSync(stf(id), JSON.stringify(st)); };
+	const flag = path.join(tmp, 'custom-ok');
+	fs.writeFileSync(flag, '');
+	for (const id of ['K-1', 'K-2']) { relay(['state', id, 'init', '--title', id, '--feature', 'kk', '--phase', 'build', '--agent', 'claude']); relay(['state', id, 'advance']); }
+	const passed = relay(['gate', 'K-1']);
+	setCustom([{ name: 'no-hex', run: `node -e "process.exit(require('fs').existsSync('${flag.replace(/\\/g, '/')}')?0:1)"`, why: 'raw colors twice' }]);
+	const stale = relay(['state', 'K-1', 'advance']);
+	check('a new custom check makes a passed gate stale', passed.ok && !stale.ok && /checks changed/.test(stale.out), passed.out + stale.out);
+	check('custom check runs in the gate', /PASS — .*no-hex/.test(relay(['gate', 'K-1']).out));
+	fs.rmSync(flag);
+	const r1 = relay(['gate', 'K-1']);
+	relay(['gate', 'K-2']);
+	check('a failing custom check fails the gate and says why it exists', !r1.ok && /no-hex: raw colors twice/.test(r1.out), r1.out);
+	fs.writeFileSync(path.join(repo, '.relay/work/K-2/qa.md'), '2 cases\n\n## Findings\n1. **Major** — focus ring is lost\n2. **Minor** — spacing\n');
+	fs.writeFileSync(path.join(repo, '.relay/work/K-2/review-code.md'), 'CHANGES\n## Blocker\nNone.\n## Major\n- `a.js:1` — wrong total\n## Minor\n- naming\n');
+	const rep = relay(['report', '--feature', 'kk', '--findings']).out;
+	check('report names a failure repeated in several items', /repeat ×2 \(K-1, K-2\): no-hex: raw colors twice/.test(rep), rep);
+	check('report --findings lists Blocker and Major only', /major K-2 \(qa\.md\): .*focus ring/.test(rep) && /major K-2 \(review-code\.md\): .*wrong total/.test(rep) && !/spacing|naming/.test(rep), rep);
+	setCustom([{ name: 'test', run: '' }]);
+	check('a broken custom check stops the gate instead of being skipped', !relay(['gate', 'K-1']).ok && /checks\.custom/.test(relay(['gate', 'K-1']).out));
+	if (before === null) fs.rmSync(lf); else fs.writeFileSync(lf, before);
+
+	const at = (m) => new Date(Date.parse('2026-01-05T10:00:00Z') + m * 6e4).toISOString();
+	edit('K-1', (st) => {
+		Object.assign(st, { created: at(-600), status: 'done', phase: 'done', updated: at(400) });
+		st.history = [[-600, 'init ready'], [0, 'started'], [10, 'status waiting: plan'], [70, 'status active'], [80, 'gate pass'], [200, 'gate pass'], [201, 'set pr=x'], [202, 'unlock'], [400, 'closed by tidy: merged']].map(([m, event]) => ({ at: at(m), agent: 'antigravity', event }));
+	});
+	const row = JSON.parse(relay(['report', '--feature', 'kk', '--json']).out).find((x) => x.id === 'K-1');
+	const s1 = Object.fromEntries(Object.entries(row.split).map(([k, v]) => [k, Math.round(v)]));
+	check('report splits time from relay start on', row.time === '6.7h' && s1.work === 21 && s1.user === 60 && s1.idle === 120 && s1.blocked === 199, JSON.stringify(row));
+
+	// A decision written after planning but before `relay start` is one the agent has read.
+	const kd = path.join(repo, 'docs/features/kk');
+	fs.mkdirSync(path.join(kd, 'stories'), { recursive: true });
+	fs.writeFileSync(path.join(kd, 'design.md'), '# kk\n\n## Decisions\n- 2026-01-04 — cents are ints — exact\n');
+	edit('K-2', (st) => { st.created = '2025-01-01T00:00:00.000Z'; st.history = [{ at: st.created, agent: 'cli', event: 'init ready' }, { at: new Date(Date.now() + 1000).toISOString(), agent: 'claude', event: 'started' }]; });
+	const g2 = relay(['gate', 'K-2']);
+	check('gate accepts a decision written before relay start', g2.ok, g2.out);
+
+	relay(['state', 'K-3', 'init', '--title', 'big', '--track', 'full', '--phase', 'plan', '--agent', 'claude']);
+	const no = relay(['state', 'K-3', 'advance']);
+	check('full track: no build without a Rollback line', !no.ok && /Rollback:/.test(no.out), no.out);
+	const hf = path.join(repo, '.relay/work/K-3/handoff.md');
+	fs.writeFileSync(hf, fs.readFileSync(hf, 'utf8').replace('## Plan\n', '## Plan\n- Rollback: redeploy the previous release; sent mails stay sent\n'));
+	check('full track: goes on with one', relay(['state', 'K-3', 'advance']).ok);
+	relay(['state', 'K-5', 'init', '--title', 'task', '--feature', 'kk', '--parent', 'KS-1', '--ready']);
+	relay(['state', 'K-4', 'init', '--title', 'epic', '--track', 'full', '--phase', 'plan', '--agent', 'claude']);
+	const sp = relay(['state', 'K-4', 'split', 'K-5']);
+	check('split warns about a story without a Rollback line', sp.ok && /no `Rollback:` line in the story of KS-1/.test(sp.out), sp.out);
+	fs.writeFileSync(path.join(kd, 'stories/KS-1.md'), '# KS-1\nSummary: x\nRollback: turn the flag off\n');
+	relay(['state', 'K-6', 'init', '--title', 'epic', '--track', 'full', '--phase', 'plan', '--agent', 'claude']);
+	const sp2 = relay(['state', 'K-6', 'split', 'K-5']);
+	check('split finds the Rollback line in the story', sp2.ok && !/Rollback/.test(sp2.out), sp2.out);
+	for (const id of ['K-1', 'K-2', 'K-3', 'K-4', 'K-5', 'K-6']) fs.rmSync(path.join(repo, '.relay/work', id), { recursive: true });
+	fs.rmSync(path.join(repo, 'docs'), { recursive: true });
 }
 
 // autonomy

@@ -11,4 +11,4 @@ Project `{{vcs.repo}}`, through `glab` (authenticated; if not, ask the user to r
 | review threads | `glab api projects/:id/merge_requests/<n>/discussions` (open = notes with `resolvable: true, resolved: false`) |
 | reply in a thread | `glab api -X POST projects/:id/merge_requests/<n>/discussions/<discussion id>/notes -f body="<text>"` |
 
-MR description: what and why in 2–4 lines, AC checklist, tests added, gate summary line, item link. Never merge: that is the user's call.
+MR description: what and why in 2–4 lines, AC checklist, tests added, gate summary line, the `Rollback:` line if `relay ship` printed one, item link. Never merge: that is the user's call.

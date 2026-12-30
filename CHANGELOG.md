@@ -10,6 +10,11 @@ Skills in a repo that commits Relay's files run the CLI pinned to the version th
 
 ## Unreleased
 
+- **Your own checks in the gate:** `checks.custom` in the config, each with a `name`, the command and `why` it exists (shown when it fails). Adding or changing one makes an earlier gate PASS stale. `relay doctor` checks the entries.
+- **Repeated mistakes:** `relay report` names a gate failure that hit several items, `--findings` lists the Blocker and Major findings of reviews and QA, and `relay-retro` proposes a check for a mistake made twice, a text rule only when nothing can check it.
+- **Where the time went:** `relay report` splits each item's time into the agent, waiting for the user, a blocker or open PR, and no activity for over 30 minutes. Works for earlier items too.
+- **Rollback plan:** a full-track plan needs a `Rollback:` line before the build starts; stories of a full-track feature have one too, and `relay ship` prints it for the PR body.
+- Fix: an item begun with `relay start` counted as started when it was planned (or at its first `status active`), so the gate could stop it over a decision written before the agent began, and `relay report` showed the wrong time.
 - **`visual` extra card:** rules for how screens look (radius, spacing scale, grid and hierarchy, restrained color and decoration, product identity, no invented data), with the project's design system taking priority, and a check before delivery: qa opens the changed screens in a browser at 375, 768 and 1440 px, fixes go back with new screenshots, and without a browser tool the report says so instead of claiming the check passed. Read only for items that change how a screen looks.
 
 ## 1.7.1 — 2026-12-26
