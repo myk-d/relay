@@ -9,16 +9,16 @@ Scope: **$ARGUMENTS** — a feature slug, or `--since YYYY-MM-DD`; empty → the
 
 ## 1. Facts — computed, not recalled
 
-1. `relay tidy` first (closes items whose PR was merged outside Relay), then `relay report --feature <slug>` (or `--since …`): per task its time, gate failures, waits for the user, agents that worked on it, tokens and cache reads.
+1. `relay tidy` first (closes items whose PR was merged outside Relay), then `relay report --feature <slug> --findings` (or `--since …`): per task its time and where it went, gate failures (`repeat`: one in several tasks), findings the gate let through, waits, agents that worked on it, tokens and cache reads.
 2. For the outliers only (the most tokens, any gate failure, any wait, any agent switch): read that task's `handoff.md` sections `Decisions & assumptions` and `Open questions`, and the report's `gate ✗` lines (why the gate failed). Nothing else.
 
 ## 2. Findings (≤ 15 lines)
 
-Group: **what worked** · **what cost the most and why** (a long session, re-reading, a vague story, a missing doc section, a flaky check) · **what made us wait** · **what broke the gate**. Each finding names its evidence (task id, number).
+Group: **what worked** · **what cost the most and why** (a long session, re-reading, a vague story, a missing doc section, a flaky check) · **what made us wait** · **what broke the gate**. Each names its evidence (task id, number).
 
 ## 3. Changes — proposed, applied only after the user's yes
 
-Each change is small and concrete, aimed at the cause:
+Each change is small, concrete, aimed at the cause. **A mistake made twice gets a check, not a sentence:** the same kind of finding in two tasks → a lint rule, a test, or a command in the config's `checks.custom` (`{ "name", "run", "why" }`; first run it: passes now, fails on the mistake); a text rule only when nothing can check it. A repeated gate failure is caught already: fix what leads to it.
 - a project rule → `rules` in `.relay/config.json`;
 - an agent card → `.relay/roles/<role>.md` (copy the core card, change only what the finding needs; ≤ 40 lines);
 - a check or protected path → `checks` / `protected` in the config;

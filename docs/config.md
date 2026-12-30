@@ -81,6 +81,7 @@ Where work items live. `relay init --tracker …` writes this block.
 | `checks.build` | detected | Build command. `relay init` detects common ones from `package.json` and other project files. |
 | `checks.lint` | detected | Lint command. |
 | `checks.test` | detected | Test command. |
+| `checks.custom` | `[]` | Your own checks, run after the three above: `[{ "name": "no-raw-hex", "run": "node scripts/no-raw-hex.mjs", "why": "raw colors in T-3 and T-9" }]`. `why` is shown when the check fails. Adding or changing one makes earlier gate passes stale. |
 | `checks.timeoutMinutes` | `15` | Time limit for each command. |
 | `protected` | `[".relay/**"]` | Globs a branch may not change; the gate fails if it does. Add CI files or lockfiles if they are off limits. |
 | `fixAttempts` | `2` | How many times the builder fixes a red gate before it stops and asks. |

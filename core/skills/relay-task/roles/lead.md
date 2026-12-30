@@ -8,6 +8,7 @@ Output: stories and their tasks — story files, tracker items as [../tracker.md
 # <story id> — <title>
 Summary: <one line: the user can … >
 Feature: <slug> · Depends on: <story ids or none>
+Rollback: <full track only: how to undo it once live, and what can't be undone (sent messages, migrated data)>
 
 ## Acceptance criteria   (the AC ids from prd.md this story delivers, quoted)
 ## Context               (links, not copies: prd.md#<heading>, design.md#<heading>, security.md#<heading>; ≤ 5 quoted lines only where a link would force reading a long section)

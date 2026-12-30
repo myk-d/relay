@@ -98,7 +98,7 @@ export function strength(st, root) {
 		// (a worktree, a gate…): agents keep working after asking. A planned task ('init ready') is not work yet.
 		const who = agentName(h.agent);
 		const mine = who === 'claude' || who === 'cli';
-		if (mine && (/^(init$|lock|status active)/.test(h.event) || (/^(worktree|gate|phase|set )/.test(h.event) && !/^phase done/.test(h.event)))) open ??= t;
+		if (mine && (/^(init$|started|resumed|lock|status active)/.test(h.event) || (/^(worktree|gate|phase|set )/.test(h.event) && !/^phase done/.test(h.event)))) open ??= t;
 		else if (open && (/^(unlock|status (waiting|blocked|done|ready)|phase done|split)/.test(h.event) || (who && !mine && /^lock/.test(h.event)))) { windows.push([open, t]); open = null; }
 	}
 	if (open) windows.push([open, Infinity]);

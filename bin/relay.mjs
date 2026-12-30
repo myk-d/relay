@@ -158,6 +158,8 @@ const stateFile = (root, id) => path.join(workDir(root, id), 'state.json');
 // the code. state.json and gate.md stay in the main checkout, local.
 const WORK_LOCAL = ['state.json', 'gate.md'];
 const itemDir = (root, st) => { const w = st?.worktree ? path.join(st.worktree, '.relay', 'work', st.id) : null; return w && exists(w) ? w : workDir(root, st.id); };
+// When an agent picked the item up; until then it was only planned.
+const begunAt = (st) => (st.history ?? []).find((x) => /^(started|resumed|lock|status active)/.test(x.event))?.at ?? st.created;
 const isWorkFile = (f) => f.startsWith('.relay/work/');
 function loadState(root, id) {
 	const f = stateFile(root, id);
@@ -541,9 +543,10 @@ function cmdState(args) {
 			if (to !== phases[i + 1]) die(`can't go from ${st.phase} to ${to} on track ${st.track}; next is ${phases[i + 1] ?? 'nothing'}`);
 			if (st.phase === 'verify') {
 				if (!st.gate?.pass) die('the gate has not passed: run `relay gate ' + id + '` first');
-				const fp = fingerprint(st.worktree ?? root);
-				if (fp !== st.gate.fingerprint) die('the code changed after the last gate run: run `relay gate ' + id + '` again');
+				if (gateStale(root, st, st.worktree ?? root)) die('the code or the checks changed after the last gate run: run `relay gate ' + id + '` again');
 			}
+			// Known before the code is written, not when production is already broken.
+			if (st.track === 'full' && st.phase === 'plan' && !rollbackLine(root, st)) die(`a full-track plan needs a line \`Rollback: <how to undo this once it is live, and what can't be undone>\` in the handoff's Plan`);
 			st.phase = to;
 			if (to === 'done') { st.status = 'done'; st.lock = null; }
 			saveState(root, st, `phase ${to}`, agent);
@@ -586,6 +589,10 @@ function cmdState(args) {
 			const missing = kids.filter((k) => !exists(stateFile(root, validId(k))));
 			if (missing.length) die(`no state for ${missing.join(', ')}: init each story first`);
 			if (!['plan'].includes(st.phase)) die(`split happens in the plan phase; "${id}" is in ${st.phase}`);
+			if (st.track === 'full') {
+				const none = [...new Set(kids.map((k) => loadState(root, k)).filter((k) => !rollbackLine(root, k)).map((k) => k.parent ?? k.id))];
+				if (none.length) console.log(`⚠ no \`Rollback:\` line in the story of ${none.join(', ')}: add how to undo it once it is live (it goes into each task's PR)`);
+			}
 			st.children = kids;
 			st.phase = 'done';
 			st.status = 'done';
@@ -596,6 +603,19 @@ function cmdState(args) {
 		default:
 			die(`unknown state action "${action}"`);
 	}
+}
+// How to undo the item once it is live: from its handoff, or from the story it belongs to.
+function rollbackLine(root, st) {
+	const cfg = loadConfig(root);
+	const files = [path.join(itemDir(root, st), 'handoff.md')];
+	if (st.feature && st.parent) for (const base of [st.worktree, root].filter(Boolean)) files.push(path.join(base, cfg.paths.docs, 'features', st.feature, 'stories', `${st.parent}.md`));
+	for (const f of files) {
+		let text = '';
+		try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+		const line = text.match(/^\s*(?:[-*]\s+)?(?:\*\*)?Rollback:(?:\*\*)?[ \t]*(\S.*)$/mi)?.[1].trim();
+		if (line && !/^[<(].*[>)]$/.test(line)) return line;
+	}
+	return null;
 }
 function print(st, args) {
 	if (args.json) return console.log(JSON.stringify(st, null, 2));
@@ -629,6 +649,19 @@ function changedFiles(dir, base) {
 	const untracked = tryGit(dir, ['ls-files', '--others', '--exclude-standard']) ?? '';
 	return [...new Set([committed, working, untracked].join('\n').split('\n').filter(Boolean))].sort();
 }
+// The project's own checks (checks.custom), each with the reason it exists. A broken entry must not be skipped in silence.
+const customProblem = (c, i, all) => (!c || typeof c !== 'object' || !/^[a-z0-9][a-z0-9-]*$/.test(c.name ?? '') || typeof c.run !== 'string' || !c.run.trim() ? `checks.custom[${i}] needs "name" (a-z, 0-9, -) and "run"`
+	: ['build', 'lint', 'test'].includes(c.name) || all.findIndex((x) => x?.name === c.name) !== i ? `checks.custom: the name "${c.name}" is taken` : null);
+function customChecks(cfg) {
+	const list = cfg.checks.custom ?? [];
+	if (!Array.isArray(list)) die('checks.custom must be a list of { "name", "run", "why" }');
+	const bad = list.map(customProblem).filter(Boolean);
+	if (bad.length) die(`${bad.join('; ')} (.relay/config.json)`);
+	return list;
+}
+// A PASS holds for the checks it ran: one added or changed since needs a new run.
+const checksKey = (cfg) => sha(JSON.stringify(customChecks(cfg).map((c) => [c.name, c.run])));
+const gateStale = (root, st, dir) => st.gate?.fingerprint !== fingerprint(dir) || (st.gate.checks ?? sha('[]')) !== checksKey(loadConfig(root));
 function cmdGate(args) {
 	const root = mainCheckout(process.cwd());
 	const id = validId(args._[0]);
@@ -642,12 +675,14 @@ function cmdGate(args) {
 	let pass = true;
 	const changed = changedFiles(dir, st.base);
 	const touched = changed.filter((f) => !isWorkFile(f) && matchesAny(f, cfg.protected));
-	if (touched.length) { pass = false; lines.push(`FAIL protected files changed: ${touched.join(', ')}`); }
-	const steps = ['build', 'lint', 'test'].filter((k) => cfg.checks[k]);
+	if (touched.length) { pass = false; lines.push(`FAIL protected files changed: ${touched.join(', ')}`); errors.push(`protected files changed: ${touched.join(', ')}`); }
+	const custom = customChecks(cfg);
+	const run = { ...Object.fromEntries(['build', 'lint', 'test'].filter((k) => cfg.checks[k]).map((k) => [k, cfg.checks[k]])), ...Object.fromEntries(custom.map((c) => [c.name, c.run])) };
+	const steps = Object.keys(run);
 	for (const k of steps) {
 		if (!pass && !args.all) { lines.push(`skip ${k}`); continue; }
 		const t0 = Date.now();
-		const r = spawnSync(cfg.checks[k], { cwd: dir, shell: true, encoding: 'utf8', timeout: cfg.checks.timeoutMinutes * 60e3, maxBuffer: 64 << 20 });
+		const r = spawnSync(run[k], { cwd: dir, shell: true, encoding: 'utf8', timeout: cfg.checks.timeoutMinutes * 60e3, maxBuffer: 64 << 20 });
 		const ok = r.status === 0;
 		const secs = Math.round((Date.now() - t0) / 1000);
 		if (ok) lines.push(`ok   ${k} (${secs}s)`);
@@ -655,6 +690,8 @@ function cmdGate(args) {
 			pass = false;
 			const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.trim().split('\n');
 			lines.push(`FAIL ${k} (${r.error ? r.error.code ?? r.error.message : `exit ${r.status}`}, ${secs}s) — last ${Math.min(40, out.length)} lines:`, '```', ...out.slice(-40), '```');
+			const why = custom.find((c) => c.name === k)?.why;
+			if (why) errors.push(`${k}: ${String(why).slice(0, 200)}`);
 			// The cause is often far above the tail (the summary): pick the distinct error lines from the whole output.
 			const seen = new Set();
 			for (const l of out) {
@@ -671,7 +708,7 @@ function cmdGate(args) {
 	// A decision written while the item was being built (any new `## Decisions` line of its feature): the agent read the
 	// docs before it, so the gate stops it until it has re-read them and names the line in its handoff.
 	if (st.feature) {
-		const begun = (st.history ?? []).find((x) => /^(lock|status active)/.test(x.event))?.at ?? st.created;
+		const begun = begunAt(st);
 		let handoff = '';
 		try { handoff = fs.readFileSync(path.join(itemDir(root, st), 'handoff.md'), 'utf8'); } catch {}
 		for (const d of changedDecisions(root, cfg, st.feature, { all: true }).filter((x) => x.at > begun && !handoff.includes(x.date))) {
@@ -681,12 +718,12 @@ function cmdGate(args) {
 			errors.unshift(msg);
 		}
 	}
-	if (!steps.length) lines.push('no checks configured (checks.build / lint / test in .relay/config.json)');
+	if (!steps.length) lines.push('no checks configured (checks.build / lint / test / custom in .relay/config.json)');
 	const summary = `${pass ? 'PASS' : 'FAIL'} — ${steps.length ? steps.join(', ') : 'no checks'}; ${changed.length} file(s) changed`;
 	const errs = errors.length ? `## Errors\n${errors.map((e) => `- ${e}`).join('\n')}\n\n` : '';
 	const report = `# Gate ${id}\n${summary}\n\n${errs}${lines.join('\n')}\n`;
 	write(path.join(workDir(root, id), 'gate.md'), report);
-	st.gate = { pass, summary, at: now(), fingerprint: fingerprint(dir), files: changed.length };
+	st.gate = { pass, summary, at: now(), fingerprint: fingerprint(dir), files: changed.length, checks: checksKey(cfg) };
 	// The history keeps why it failed (gate.md is overwritten by the next run), for relay report and relay-retro.
 	saveState(root, st, pass ? 'gate pass' : `gate fail: ${(errors[0] ?? summary).replace(/\s+/g, ' ').slice(0, 120)}`, args.agent);
 	console.log(`${summary} — ${slash(path.relative(process.cwd(), path.join(workDir(root, id), 'gate.md')) || 'gate.md')}`);
@@ -1054,6 +1091,61 @@ function changedDecisions(root, cfg, feature, { all = false } = {}) {
 	return out;
 }
 
+// Where an item's time went, in minutes: the agent working, waiting for the user, a blocker or an open PR, and no activity.
+// Work is measured from the marks an agent leaves (history, Claude's messages): a longer silence than IDLE counts as idle,
+// which also catches waits nobody recorded.
+const IDLE = 30;
+function timeSplit(st, begun, end, marks) {
+	const t0 = Date.parse(begun), t1 = Date.parse(end ?? now());
+	const out = { work: 0, user: 0, blocked: 0, idle: 0 };
+	if (!(t1 > t0)) return out;
+	const points = [...(st.history ?? []).map((h) => ({ t: Date.parse(h.at), e: h.event })), ...marks.map((t) => ({ t }))].filter((p) => p.t >= t0 && p.t < t1).sort((a, b) => a.t - b.t);
+	let mode = 'work', from = t0;
+	const until = (t) => {
+		const m = (t - from) / 6e4;
+		out[mode === 'work' && m > IDLE ? 'idle' : mode] += m;
+		from = t;
+	};
+	for (const { t, e } of points) {
+		until(t);
+		if (!e) continue; // the agent's messages while an item waits are the conversation about it: still waiting
+		if (/^status waiting/.test(e)) mode = 'user';
+		else if (/^status blocked/.test(e) || /^set (.* )?pr=/.test(e)) mode = 'blocked';
+		else if (/^status ready/.test(e) || (mode === 'work' && /^unlock/.test(e))) mode = 'idle'; // waiting and an open PR drop the lock too
+		else if (/^(status active|started|resumed|lock|phase|worktree|gate)/.test(e)) mode = 'work';
+	}
+	until(t1);
+	return out;
+}
+const mins = (m) => (m < 0.5 ? '—' : m < 90 ? `${Math.round(m)}m` : `${(m / 60).toFixed(1)}h`);
+// The same failure in several items, whatever the ids, dates, paths and numbers in it: compared by its first words.
+const failKey = (why) => why.replace(/\S*[\\/]\S*/g, ' ').replace(/\b[A-Z][A-Z0-9]*-\d+\b/g, ' ').replace(/\b[\d.:-]+\b/g, ' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').slice(0, 7).join(' ');
+function repeats(rows) {
+	const by = new Map();
+	for (const r of rows) for (const why of r.failWhy) {
+		if (/^FAIL — /.test(why)) continue; // only the summary was recorded: nothing to compare
+		const g = by.get(failKey(why)) ?? { why, ids: new Set() };
+		g.ids.add(r.id);
+		by.set(failKey(why), g);
+	}
+	return [...by.values()].filter((g) => g.ids.size > 1).sort((a, b) => b.ids.size - a.ids.size);
+}
+// Blocker and Major findings of the reviews and QA: what the gate let through. Severity is on the line or in the heading above.
+function findings(root, st) {
+	const out = [];
+	let files = [];
+	try { files = fs.readdirSync(itemDir(root, st)).filter((f) => /^(review.*|qa)\.md$/.test(f)).sort(); } catch {}
+	for (const f of files) {
+		let head = '';
+		for (const l of fs.readFileSync(path.join(itemDir(root, st), f), 'utf8').split('\n')) {
+			if (/^#/.test(l)) { head = l.match(/^#+\s*(blocker|major|minor)/i)?.[1] ?? ''; continue; }
+			const item = l.match(/^(?:[-*]|\d+\.)\s+(.*)/)?.[1];
+			const sev = item && (item.slice(0, 40).match(/\b(blocker|major|minor)\b/i)?.[1] ?? head);
+			if (/^(blocker|major)$/i.test(sev ?? '') && !/^none\b/i.test(item)) out.push({ file: f, severity: sev.toLowerCase(), text: item.replace(/\s+/g, ' ').slice(0, 180) });
+		}
+	}
+	return out;
+}
 function cmdReport(args) {
 	const root = mainCheckout(process.cwd());
 	const dir = path.join(root, '.relay', 'work');
@@ -1069,22 +1161,24 @@ function cmdReport(args) {
 	// so items worked on side by side in one session (relay-run) don't each count the whole session.
 	const strengths = all.map((s) => [s.id, usage.strength(s, root)]);
 	const share = new Map(items.map((s) => [s.id, usage.zero()]));
+	const marks = new Map(items.map((s) => [s.id, []]));
 	for (const ev of events) {
 		const hits = strengths.map(([id, f]) => [id, f(ev)]).filter(([, v]) => v > 0);
 		if (!hits.length) continue;
 		const best = Math.max(...hits.map(([, v]) => v));
 		const owners = hits.filter(([, v]) => v === best).map(([id]) => id);
-		for (const id of owners) if (share.has(id)) usage.addShare(share.get(id), ev, 1 / owners.length);
+		for (const id of owners) if (share.has(id)) { usage.addShare(share.get(id), ev, 1 / owners.length); marks.get(id).push(ev.t); }
 	}
 	const hours = (a, b) => { if (!a || !b) return '—'; const m = (Date.parse(b) - Date.parse(a)) / 6e4; return m < 90 ? `${Math.round(m)}m` : `${(m / 60).toFixed(1)}h`; };
 	const rows = items.map((s) => {
 		const h = s.history ?? [];
 		const done = h.find((x) => /^phase done|^status done|^split/.test(x.event))?.at;
 		// Time counts from when an agent picked it up, not from when it was planned.
-		const begun = h.find((x) => /^(lock|status active)/.test(x.event))?.at ?? s.created;
+		const begun = begunAt(s);
 		const u = share.get(s.id);
 		return {
 			id: s.id, track: s.track, status: s.status, time: hours(begun, done ?? (s.status === 'done' ? s.updated : null)),
+			split: timeSplit(s, begun, done ?? (s.status === 'done' ? s.updated : null), marks.get(s.id)),
 			gateFails: h.filter((x) => /^gate fail/.test(x.event)).length,
 			failWhy: h.filter((x) => /^gate fail: /.test(x.event)).map((x) => x.event.slice(11)),
 			waits: h.filter((x) => /^status (waiting|blocked)/.test(x.event)).length,
@@ -1110,16 +1204,20 @@ function cmdReport(args) {
 	if (args.anon) {
 		const pkg = readJson(path.join(HOME, 'package.json'));
 		console.log(`Relay ${pkg.version} · ${rows.length} items · vcs ${cfg.vcs.type} · tracker ${cfg.tracker?.type ?? 'none'} · agents ${[...new Set(rows.flatMap((r) => r.agents.split('+')))].filter((a) => a !== '—').join(', ') || '—'}\n`);
-		console.log('| # | track | status | time | gate fails | waits | agents | tokens | cache reads |\n|---|---|---|---|---|---|---|---|---|');
-		rows.forEach((r, i) => console.log(`| ${i + 1} | ${r.track} | ${r.status} | ${r.time} | ${r.gateFails} | ${r.waits} | ${r.agents} | ${r.measured ? k(r.io) : 'n/a'} | ${r.measured ? k(r.cache) : 'n/a'} |`));
+		console.log('| # | track | status | time | work | user | blocked/PR | idle | gate fails | waits | agents | tokens | cache reads |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+		rows.forEach((r, i) => console.log(`| ${i + 1} | ${r.track} | ${r.status} | ${r.time} | ${['work', 'user', 'blocked', 'idle'].map((x) => mins(r.split[x])).join(' | ')} | ${r.gateFails} | ${r.waits} | ${r.agents} | ${r.measured ? k(r.io) : 'n/a'} | ${r.measured ? k(r.cache) : 'n/a'} |`));
 		return console.log(`\nReport to: ${pkg.bugs?.url ?? 'Relay\'s issue tracker'}`);
 	}
-	console.log('id             track    status   time    gate✗ waits agents          tokens  cache   title');
-	for (const r of rows) console.log(`${r.id.padEnd(14)} ${r.track.padEnd(8)} ${r.status.padEnd(8)} ${r.time.padEnd(7)} ${String(r.gateFails).padEnd(5)} ${String(r.waits).padEnd(5)} ${r.agents.padEnd(15)} ${(r.measured ? k(r.io) : 'n/a').padEnd(7)} ${(r.measured ? k(r.cache) : 'n/a').padEnd(7)} ${r.title}`);
+	console.log('id             track    status   time    work   user   block  idle   gate✗ waits agents          tokens  cache   title');
+	for (const r of rows) console.log(`${r.id.padEnd(14)} ${r.track.padEnd(8)} ${r.status.padEnd(8)} ${r.time.padEnd(7)} ${['work', 'user', 'blocked', 'idle'].map((x) => mins(r.split[x]).padEnd(6)).join(' ')} ${String(r.gateFails).padEnd(5)} ${String(r.waits).padEnd(5)} ${r.agents.padEnd(15)} ${(r.measured ? k(r.io) : 'n/a').padEnd(7)} ${(r.measured ? k(r.cache) : 'n/a').padEnd(7)} ${r.title}`);
 	const sum = (f) => rows.reduce((a, r) => a + r[f], 0);
 	const top = [...rows].sort((a, b) => b.cache - a.cache)[0];
 	for (const r of rows) for (const why of r.failWhy) console.log(`gate ✗ ${r.id}: ${why}`);
+	for (const g of repeats(rows)) console.log(`repeat ×${g.ids.size} (${[...g.ids].join(', ')}): ${g.why}`);
+	if (args.findings) for (const s of items) for (const f of findings(root, s)) console.log(`${f.severity} ${s.id} (${f.file}): ${f.text}`);
 	for (const r of rows) for (const d of r.decisions ?? []) console.log(d.cited ? `decision ${d.date} (${d.file}): ${r.id} cites it` : `⚠ decision ${d.date} (${d.file}) changed an earlier one: ${r.id}'s handoff doesn't cite it — check it follows the new decision`);
+	const total = (x) => mins(rows.reduce((a, r) => a + r.split[x], 0));
+	console.log(`time: agent ${total('work')} · waiting for the user ${total('user')} · blocker or open PR ${total('blocked')} · no activity over ${IDLE} min ${total('idle')}`);
 	console.log(`${rows.length} item(s) · gate failures ${sum('gateFails')} · waits ${sum('waits')} · tokens ${k(sum('io'))} · cache reads ${k(sum('cache'))}${top?.cache ? ` · most context: ${top.id}` : ''}`);
 }
 
@@ -1357,7 +1455,7 @@ async function cmdShip(args) {
 		// The gate is stale when the code changed after it (a story's status line, a last fix): run it again here.
 		if (st.phase === 'verify') {
 			const dir0 = st.worktree && exists(st.worktree) ? st.worktree : root;
-			if (!st.gate?.pass || st.gate.fingerprint !== fingerprint(dir0)) {
+			if (!st.gate?.pass || gateStale(root, st, dir0)) {
 				cmdGate({ _: [id], agent });
 				if (!loadState(root, id).gate?.pass) die('gate FAIL: fix it, then ship again');
 			}
@@ -1380,6 +1478,8 @@ async function cmdShip(args) {
 			} else say('nothing new to commit');
 		}
 		if (cfg.vcs.pr) {
+			const back = rollbackLine(root, st);
+			if (back) say(`for the PR body: Rollback: ${back}`);
 			return say(`next: push the branch and open the PR as vcs.md says, then \`relay ship ${id} --agent ${agent} --pr <url>\``);
 		}
 	}
@@ -1589,7 +1689,9 @@ function cmdDoctor(args) {
 	// Gate commands: the programs exist and npm scripts are defined.
 	let pkg = null;
 	try { pkg = readJson(path.join(root, 'package.json')); } catch {}
-	const cmds = Object.entries(cfg.checks).filter(([, v]) => typeof v === 'string' && v);
+	const own = Array.isArray(cfg.checks.custom ?? []) ? cfg.checks.custom ?? [] : [null];
+	own.map(customProblem).filter(Boolean).forEach((m) => fail(m));
+	const cmds = [...Object.entries(cfg.checks).filter(([, v]) => typeof v === 'string' && v), ...own.filter((c, i) => !customProblem(c, i, own)).map((c) => [c.name, c.run])];
 	if (!cmds.length) warn('no build or test command — the gate can only check protected files (checks in .relay/config.json)');
 	for (const [name, line] of cmds) {
 		const problems = [];
@@ -1693,7 +1795,7 @@ const HELP = `relay ${VERSION}
   migrate [--dry-run] [--notes] [--initials md]     move a project set up with factory to Relay
   dashboard [--port 4318] [--open] [--ensure]      local board of all items in your Relay projects; --ensure starts it in the background only if it isn't running
   estimate <dir> [--save] [--json]                  totals of an estimate.json (PERT, level, overheads, MVP, 80% range, team calendar, changes) into estimate.md and estimate.csv
-  report [--feature slug] [--since YYYY-MM-DD] [--json|--anon]   per item: time, gate failures and why, waits, agents, tokens, changed decisions cited — facts for relay-retro; --anon: no ids or titles, for a report to Relay
+  report [--feature slug] [--since YYYY-MM-DD] [--findings] [--json|--anon]   per item: time and where it went, gate failures, why and which repeat, waits, agents, tokens, changed decisions cited — facts for relay-retro; --findings: Blocker and Major findings of reviews and QA; --anon: no ids or titles, for a report to Relay
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
 async function cmdDashboard(args) {
 	const { startDashboard, ensureDashboard } = await import('./dashboard.mjs');
