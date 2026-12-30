@@ -523,7 +523,10 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('a failing custom check fails the gate and says why it exists', !r1.ok && /no-hex: raw colors twice/.test(r1.out), r1.out);
 	fs.writeFileSync(path.join(repo, '.relay/work/K-2/qa.md'), '2 cases\n\n## Findings\n1. **Major** — focus ring is lost\n2. **Minor** — spacing\n');
 	fs.writeFileSync(path.join(repo, '.relay/work/K-2/review-code.md'), 'CHANGES\n## Blocker\nNone.\n## Major\n- `a.js:1` — wrong total\n## Minor\n- naming\n');
+	const kh = path.join(repo, '.relay/work/K-1/handoff.md');
+	fs.writeFileSync(kh, fs.readFileSync(kh, 'utf8').replace('## Plan\n', '## Cause\nRounded twice.\nReview missed it.\n\n## Plan\n'));
 	const rep = relay(['report', '--feature', 'kk', '--findings']).out;
+	check('report --findings lists causes of bugs', /^cause K-1: Rounded twice\. Review missed it\.$/m.test(rep), rep);
 	check('report names a failure repeated in several items', /repeat ×2 \(K-1, K-2\): no-hex: raw colors twice/.test(rep), rep);
 	check('report --findings lists Blocker and Major only', /major K-2 \(qa\.md\): .*focus ring/.test(rep) && /major K-2 \(review-code\.md\): .*wrong total/.test(rep) && !/spacing|naming/.test(rep), rep);
 	setCustom([{ name: 'test', run: '' }]);
@@ -563,6 +566,32 @@ check('state done, lock free, history kept', st.status === 'done' && !st.lock &&
 	check('split finds the Rollback line in the story', sp2.ok && !/Rollback/.test(sp2.out), sp2.out);
 	for (const id of ['K-1', 'K-2', 'K-3', 'K-4', 'K-5', 'K-6']) fs.rmSync(path.join(repo, '.relay/work', id), { recursive: true });
 	fs.rmSync(path.join(repo, 'docs'), { recursive: true });
+}
+
+// origin: commit, PR and item behind lines; uncommitted edits don't hide them
+{
+	const o = path.join(tmp, 'origin');
+	fs.mkdirSync(path.join(o, 'src'), { recursive: true });
+	const g = (...a) => sh('git', a, o);
+	g('init', '-q', '-b', 'main');
+	const f = path.join(o, 'src/a.js');
+	fs.writeFileSync(f, 'one\ntwo\nthree\n');
+	g('add', '.'); g('commit', '-qm', 'first');
+	g('checkout', '-qb', 'feature/o-7-two');
+	fs.writeFileSync(f, 'one\nTWO\nthree\n');
+	g('commit', '-qam', 'feat: change two');
+	g('checkout', '-q', 'main');
+	g('merge', '-q', '--no-ff', '-m', 'Merge pull request #12 from me/feature/o-7-two', 'feature/o-7-two');
+	fs.writeFileSync(f, 'one\nTWO\nTHREE\n');
+	g('commit', '-qam', 'fix: three (#13)');
+	fs.mkdirSync(path.join(o, '.relay/work/O-7'), { recursive: true });
+	fs.writeFileSync(path.join(o, '.relay/work/O-7/state.json'), JSON.stringify({ id: 'O-7', title: 'Two', history: [], pr: 'https://github.com/me/x/pull/12' }));
+	fs.writeFileSync(f, 'one\nedited\nTHREE\n');
+	const r = relay(['origin', 'src/a.js:2'], o);
+	check('origin names commit, PR and item', r.ok && /^[0-9a-f]{8} \S+ feat: change two · PR 12 · item O-7 Two — src\/a\.js:2\n$/.test(r.out), r.out);
+	const all = relay(['origin', 'a.js'], path.join(o, 'src'));
+	check('origin reads a whole file from a subfolder; a squashed PR by its subject', all.ok && /fix: three \(#13\) · PR 13 — src\/a\.js:3/.test(all.out) && /first — src\/a\.js:1/.test(all.out) && !/first · PR/.test(all.out), all.out);
+	check('origin fails clearly on lines that do not exist', !relay(['origin', 'src/a.js:90'], o).ok);
 }
 
 // autonomy

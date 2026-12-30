@@ -1214,11 +1214,59 @@ function cmdReport(args) {
 	const top = [...rows].sort((a, b) => b.cache - a.cache)[0];
 	for (const r of rows) for (const why of r.failWhy) console.log(`gate ✗ ${r.id}: ${why}`);
 	for (const g of repeats(rows)) console.log(`repeat ×${g.ids.size} (${[...g.ids].join(', ')}): ${g.why}`);
-	if (args.findings) for (const s of items) for (const f of findings(root, s)) console.log(`${f.severity} ${s.id} (${f.file}): ${f.text}`);
+	if (args.findings) for (const s of items) {
+		for (const f of findings(root, s)) console.log(`${f.severity} ${s.id} (${f.file}): ${f.text}`);
+		let cause = '';
+		try { cause = fs.readFileSync(path.join(itemDir(root, s), 'handoff.md'), 'utf8').match(/^## Cause\n([\s\S]*?)(?=\n## |$(?![\s\S]))/m)?.[1] ?? ''; } catch {}
+		if (cause.trim()) console.log(`cause ${s.id}: ${cause.replace(/\s+/g, ' ').trim().slice(0, 300)}`);
+	}
 	for (const r of rows) for (const d of r.decisions ?? []) console.log(d.cited ? `decision ${d.date} (${d.file}): ${r.id} cites it` : `⚠ decision ${d.date} (${d.file}) changed an earlier one: ${r.id}'s handoff doesn't cite it — check it follows the new decision`);
 	const total = (x) => mins(rows.reduce((a, r) => a + r.split[x], 0));
 	console.log(`time: agent ${total('work')} · waiting for the user ${total('user')} · blocker or open PR ${total('blocked')} · no activity over ${IDLE} min ${total('idle')}`);
 	console.log(`${rows.length} item(s) · gate failures ${sum('gateFails')} · waits ${sum('waits')} · tokens ${k(sum('io'))} · cache reads ${k(sum('cache'))}${top?.cache ? ` · most context: ${top.id}` : ''}`);
+}
+
+// ---------- origin ----------
+// Where lines of code came from: the commit that last changed them, its PR and its work item. From git and Relay's own
+// state only (no network). Uncommitted edits don't count: a fix in progress must not hide what it fixes.
+function cmdOrigin(args) {
+	if (!args._.length) die('usage: relay origin <file>[:<from>[-<to>]] …');
+	const top = tryGit(process.cwd(), ['rev-parse', '--show-toplevel']) ?? die('not a git repository');
+	const root = mainCheckout(process.cwd());
+	const wdir = path.join(root, '.relay', 'work');
+	const items = exists(wdir) ? fs.readdirSync(wdir).filter((d) => exists(path.join(wdir, d, 'state.json'))).map((d) => readJson(path.join(wdir, d, 'state.json'))) : [];
+	const found = new Map(); // commit -> where it is seen
+	for (const a of args._) {
+		const [, file, from, to] = String(a).match(/^(.+?)(?::(\d+)(?:-(\d+))?)?$/);
+		const rel = slash(path.relative(top, path.resolve(fs.realpathSync.native(process.cwd()), file)));
+		const r = spawnSync('git', ['blame', '-w', '-M', '--line-porcelain', ...(from ? ['-L', `${from},${to ?? from}`] : []), 'HEAD', '--', rel], { cwd: top, encoding: 'utf8', maxBuffer: 256 << 20 });
+		if (r.status !== 0) die(`${a}: ${r.stderr.trim().split('\n')[0]}`);
+		for (const m of r.stdout.matchAll(/^([0-9a-f]{40}) \d+ (\d+)/gm)) {
+			const lines = found.get(m[1]) ?? new Map();
+			lines.set(rel, [...(lines.get(rel) ?? []), Number(m[2])]);
+			found.set(m[1], lines);
+		}
+	}
+	const ranges = (n) => n.reduce((o, x) => { const l = o.at(-1); if (l && l[1] === x - 1) l[1] = x; else o.push([x, x]); return o; }, []).map(([x, y]) => (x === y ? x : `${x}-${y}`)).join(',');
+	const rows = [...found].map(([hash, lines]) => {
+		const [date, subject] = git(top, ['log', '-1', '--format=%cI%x09%s', hash]).split('\t');
+		// The merge that brought it in names the PR and the branch: the oldest one whose first parent didn't have it yet (a
+		// commit made straight on the base has none). A squashed PR has its number in the subject.
+		const merge = (tryGit(top, ['log', '--merges', '--reverse', '--ancestry-path', '--format=%H%x09%s', `${hash}..HEAD`]) ?? '').split('\n').map((l) => l.split('\t'))
+			.filter(([, s]) => /pull request #?\d+|^Merged PR \d+/i.test(s ?? '')).slice(0, 5).find(([h]) => tryGit(top, ['merge-base', '--is-ancestor', hash, `${h}^1`]) === null)?.[1] ?? '';
+		const pr = (subject.match(/\(#(\d+)\)\s*$/) ?? subject.match(/^Merged PR (\d+)/) ?? merge.match(/(?:pull request #?|^Merged PR )(\d+)/i))?.[1] ?? null;
+		const inFiles = [...new Set((tryGit(top, ['show', '--name-only', '--format=', hash]) ?? '').match(/(?<=^\.relay\/work\/)[^/\n]+/gm) ?? [])];
+		const said = `${subject} ${merge}`.toLowerCase();
+		const byPr = items.filter((s) => pr && new RegExp(`(^|[/#])${pr}$`).test(s.pr ?? ''));
+		const item = (byPr.length > 1 ? { id: byPr.map((s) => s.id).join(', ') } : byPr[0])
+			?? (inFiles.length === 1 ? items.find((s) => s.id === inFiles[0]) ?? { id: inFiles[0] } : null)
+			?? items.find((s) => (s.branch && said.includes(s.branch.toLowerCase())) || new RegExp(`(^|[^a-z0-9])${s.id.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(said));
+		return { commit: hash.slice(0, 8), date: date.slice(0, 10), subject, pr, item: item?.id ?? null, title: item?.title ?? null, lines: [...lines].map(([f, n]) => `${f}:${ranges(n)}`) };
+	}).sort((a, b) => b.date.localeCompare(a.date));
+	if (args.json) return console.log(JSON.stringify(rows, null, 2));
+	const max = 10;
+	for (const r of rows.slice(0, max)) console.log(`${r.commit} ${r.date} ${r.subject}${r.pr ? ` · PR ${r.pr}` : ''}${r.item ? ` · item ${r.item}${r.title ? ` ${r.title}` : ''}` : ''} — ${r.lines.join(' ')}`);
+	if (rows.length > max) console.log(`… ${rows.length - max} older commit(s): name fewer lines`);
 }
 
 // ---------- autonomy ----------
@@ -1795,7 +1843,8 @@ const HELP = `relay ${VERSION}
   migrate [--dry-run] [--notes] [--initials md]     move a project set up with factory to Relay
   dashboard [--port 4318] [--open] [--ensure]      local board of all items in your Relay projects; --ensure starts it in the background only if it isn't running
   estimate <dir> [--save] [--json]                  totals of an estimate.json (PERT, level, overheads, MVP, 80% range, team calendar, changes) into estimate.md and estimate.csv
-  report [--feature slug] [--since YYYY-MM-DD] [--findings] [--json|--anon]   per item: time and where it went, gate failures, why and which repeat, waits, agents, tokens, changed decisions cited — facts for relay-retro; --findings: Blocker and Major findings of reviews and QA; --anon: no ids or titles, for a report to Relay
+  origin <file[:from[-to]]> … [--json]   the commit, PR and work item that last changed these lines (for a bug's Cause)
+  report [--feature slug] [--since YYYY-MM-DD] [--findings] [--json|--anon]   per item: time and where it went, gate failures, why and which repeat, waits, agents, tokens, changed decisions cited — facts for relay-retro; --findings: Blocker and Major findings of reviews and QA, causes of bugs; --anon: no ids or titles, for a report to Relay
   cost <id> [--save]                               Claude Code tokens spent on the item (from local transcripts)`;
 async function cmdDashboard(args) {
 	const { startDashboard, ensureDashboard } = await import('./dashboard.mjs');
@@ -1803,7 +1852,7 @@ async function cmdDashboard(args) {
 	startDashboard({ port: Number(args.port ?? 4318), open: !!args.open });
 }
 
-const COMMANDS = { estimate: (a) => { try { cmdEstimate(a); } catch (e) { die(e.message); } }, order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, tidy: cmdTidy, state: cmdState, resume: cmdResume, handoff: cmdHandoff, start: cmdStart, ship: cmdShip, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
+const COMMANDS = { estimate: (a) => { try { cmdEstimate(a); } catch (e) { die(e.message); } }, order: cmdOrder, stats: cmdStats, report: cmdReport, 'context-check': cmdContextCheck, migrate: cmdMigrate, dashboard: cmdDashboard, auto: cmdAuto, integration: cmdIntegration, hooks: cmdHooks, map: cmdMap, cost: cmdCost, init: cmdInit, update: cmdUpdate, doctor: cmdDoctor, list: cmdList, tidy: cmdTidy, origin: cmdOrigin, state: cmdState, resume: cmdResume, handoff: cmdHandoff, start: cmdStart, ship: cmdShip, track: cmdTrack, worktree: cmdWorktree, gate: cmdGate };
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {

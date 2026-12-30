@@ -9,7 +9,7 @@ Scope: **$ARGUMENTS** — a feature slug, or `--since YYYY-MM-DD`; empty → the
 
 ## 1. Facts — computed, not recalled
 
-1. `relay tidy` first (closes items whose PR was merged outside Relay), then `relay report --feature <slug> --findings` (or `--since …`): per task its time and where it went, gate failures (`repeat`: one in several tasks), findings the gate let through, waits, agents that worked on it, tokens and cache reads.
+1. `relay tidy` first (closes items whose PR was merged outside Relay), then `relay report --feature <slug> --findings` (or `--since …`): per task its time and where it went, gate failures (`repeat`: one in several tasks), findings the gate missed, causes of bugs, waits, agents that worked on it, tokens and cache reads.
 2. For the outliers only (the most tokens, any gate failure, any wait, any agent switch): read that task's `handoff.md` sections `Decisions & assumptions` and `Open questions`, and the report's `gate ✗` lines (why the gate failed). Nothing else.
 
 ## 2. Findings (≤ 15 lines)
@@ -30,7 +30,7 @@ Show the list (numbered); apply the chosen ones, then `relay update`.
 
 Some causes are Relay's, not the project's: a card that sent the agent the wrong way, a missing step, a CLI message that misled, a check Relay should have made. List those apart (≤ 5), each with its evidence and the change you'd suggest to Relay. Skip what the Relay you have now already fixes (its CHANGELOG after the item's date).
 
-Anonymize: no project, product, people, ids, titles, paths, code or decision text, only what Relay did (`step 3 of build`, `the reviewer card`, `relay gate`). Then show the user the exact issue text: a title, the findings, the output of `relay report --anon` (same scope). Open it only after their yes, at the `Report to:` address that command prints (`gh issue create -R <owner/repo> --title … --body-file …`, or give them the text and the link). Never anything the user didn't see.
+Anonymize: no project, product, people, ids, titles, paths, code or decision text, only what Relay did (`step 3 of build`, `the reviewer card`, `relay gate`). Show the user the exact issue text: a title, the findings, the output of `relay report --anon` (same scope). Open it only after their yes, at the `Report to:` address that command prints (`gh issue create -R <owner/repo> --title … --body-file …`, or give them the text and the link). Never anything the user didn't see.
 
 ## 5. Record
 
