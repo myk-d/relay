@@ -149,7 +149,8 @@ relay dashboard --open
 A local board of every item in all your Relay projects: what needs you, what is paused and who can continue it, gate results, PRs and tokens. It starts by itself when work on an item begins.
 
 - `relay cost <id>`: Claude Code tokens for one item.
-- `relay report --feature <slug>`: per task its time (agent, waiting for you, blocker or open PR, no activity for over 30 minutes), gate failures and the ones that repeat, waits and tokens; `--findings` adds the Blocker and Major findings of reviews and QA; `relay-retro <slug>` turns it into rule and agent changes you approve.
+- `relay origin <file>:<from>-<to>`: the commit, PR and work item that last changed these lines. For a bug, the agent uses it to write the handoff's `Cause`: what was wrong, which change brought it, what should have caught it.
+- `relay report --feature <slug>`: per task its time (agent, waiting for you, blocker or open PR, no activity for over 30 minutes), gate failures and the ones that repeat, waits and tokens; `--findings` adds the Blocker and Major findings of reviews and QA and the causes of bugs; `relay-retro <slug>` turns it into rule and agent changes you approve.
 - `relay stats`: what Relay itself costs in context.
 
 ## 9. Make it yours
